@@ -38,20 +38,6 @@ dialogue = [
 ]
 
 
-def detect_device():
-    """問這台的 torch 有什麼可用：cuda → mps → cpu。
-
-    不讀舊版 install.ps1 寫的 .gpu_type：它跟著雲端硬碟同步，是最後一台跑安裝的電腦寫的，
-    兩個方向都會錯（別台寫 cpu 會讓有 GPU 的這台跑 CPU）。
-    """
-    import torch
-    if torch.cuda.is_available():
-        return 'cuda'
-    if getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
-        return 'mps'          # Apple Silicon
-    return 'cpu'
-
-
 def load_voice(voice_name):
     """讀取指定聲音的參考音與逐字稿；缺檔直接結束（在載入模型之前呼叫，不必白等）。"""
     voice_dir = os.path.join(REPO_DIR, "voices", voice_name)
@@ -80,6 +66,9 @@ def main():
     ap = argparse.ArgumentParser(description="多聲音對話語音生成")
     ap.add_argument("--dry-run", action="store_true",
                     help="只顯示文字正規化結果與多音／異讀風險提醒，不載入模型")
+    ap.add_argument("--cfg", type=float, default=vp.CFG_VALUE,
+                    help=f"cfg_value（預設 {vp.CFG_VALUE}，與 clone.py 相同；越高越貼文字、越低越自然）")
+    ap.add_argument("--device", "-d", help="強制指定裝置 (cuda/mps/cpu)")
     args = ap.parse_args()
 
     # 讀音替換表（多音字、英文詞改字）；只改送進模型的文字，逐字稿不動
@@ -113,16 +102,10 @@ def main():
         voices[name] = load_voice(name)
         print(f"  已載入聲音: {name}")
 
-    from voxcpm import VoxCPM
     import soundfile as sf
 
-    device = detect_device()
-    print(f"裝置: {device}")
-    src = vp.model_source()
-    print(f"載入 VoxCPM2 模型（{src}）...")
-    t0 = time.time()
-    model = VoxCPM.from_pretrained(src, load_denoiser=False, device=device, optimize=False)
-    print(f"模型載入完成，耗時 {time.time()-t0:.1f}s\n")
+    model = vp.load_model(args.device)
+    print()
 
     print(f"開始生成對話（{len(dialogue)} 句）...\n")
 
@@ -137,7 +120,7 @@ def main():
 
         t1 = time.time()
         wav = vp.generate_speech(
-            model, say_text, ref_wav, prompt_text, cfg_value=1.5, prompt_caches=prompt_caches,
+            model, say_text, ref_wav, prompt_text, cfg_value=args.cfg, prompt_caches=prompt_caches,
         )
         elapsed = time.time() - t1
         duration = len(wav) / sr

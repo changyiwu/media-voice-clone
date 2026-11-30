@@ -15,7 +15,11 @@ clone.py - 用 VoxCPM2 Ultimate Cloning 生成你的克隆語音。
   python clone.py "文字" --verify                  生成後用本機 faster-whisper 執行 ASR 聽寫與讀音比對
   python clone.py "文字" --dry-run                 只看送進模型的文字（讀音替換表＋數字符號轉中文＋繁轉簡＋fix_zhe）與多音提醒，不載模型
 
+  python clone.py "文字" --cfg 1.5                 調 cfg_value（預設 2.0）
+  python clone.py "文字" --no-server               不交給常駐服務，在這個行程載入模型
+
 預設會做後處理（voice_prep.py）：去頭尾靜音、濾低頻轟聲與嘶聲、響度調到 −15 LUFS；--raw 跳過。
+有在跑 voice_server.py（常駐生成服務）時自動交給它，省掉每次的模型載入；沒在跑就照舊自己載。
 """
 
 import argparse
@@ -28,20 +32,6 @@ import tempfile
 import time
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
-
-
-def detect_device():
-    """問這台的 torch 有什麼可用：cuda → mps → cpu。
-
-    不讀舊版 install.ps1 寫的 .gpu_type：它跟著雲端硬碟同步，是最後一台跑安裝的電腦寫的，
-    兩個方向都會錯（別台寫 cpu 會讓有 GPU 的這台跑 CPU）。
-    """
-    import torch
-    if torch.cuda.is_available():
-        return 'cuda'
-    if getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
-        return 'mps'          # Apple Silicon
-    return 'cpu'
 
 
 def resolve_voice_files(voice, reference_override, text_override):
@@ -83,27 +73,6 @@ def load_jobs(args):
     return jobs
 
 
-def load_model(device):
-    from voxcpm import VoxCPM
-    import voice_prep as vp
-
-    print(f'裝置: {device}')
-    src = vp.model_source()
-    if src == vp.HF_MODEL_ID:
-        print('載入 VoxCPM2 模型（首次會下載權重，約 4.7GB）...')
-    else:
-        print(f'載入 VoxCPM2 模型（本機：{src}）...')
-    t0 = time.time()
-    model = VoxCPM.from_pretrained(
-        src,
-        load_denoiser=False,
-        device=device,
-        optimize=False,
-    )
-    print(f'模型載入完成，耗時 {time.time()-t0:.1f}s')
-    return model
-
-
 def render_job(model, args, text, say_text, output, reference, prompt_text, prompt_caches):
     import soundfile as sf
     import voice_prep as vp
@@ -120,7 +89,7 @@ def render_job(model, args, text, say_text, output, reference, prompt_text, prom
         print(f'{label}中（{len(say_text)} 字）...')
         t1 = time.time()
         wav = vp.generate_speech(
-            model, say_text, reference, prompt_text, cfg_value=2.0, prompt_caches=prompt_caches,
+            model, say_text, reference, prompt_text, cfg_value=args.cfg, prompt_caches=prompt_caches,
         )
         elapsed = time.time() - t1
         duration = len(wav) / sr
@@ -169,8 +138,15 @@ def render_job(model, args, text, say_text, output, reference, prompt_text, prom
             staged_file.replace(output)
         else:
             import audition
-            for seed in range(1, args.takes + 1):
-                render(staging / f'{output.stem}_s{seed}.wav', seed)
+            try:
+                for seed in range(1, args.takes + 1):
+                    render(staging / f'{output.stem}_s{seed}.wav', seed)
+            except BaseException:                        # 含 Ctrl+C：已生好的候選不要跟著暫存資料夾一起刪掉
+                if any(staging.glob(f'{output.stem}_s*.wav')):
+                    print('⚠️ 生成中斷，保留已完成的候選：')
+                    audition.build(staging, show_path=False)
+                    audition.print_audition_path(publish_takes(staging, output))
+                raise
             audition.build(staging, verify=args.verify, show_path=False)
             folder = publish_takes(staging, output)
             audition.print_audition_path(folder)
@@ -204,14 +180,8 @@ def publish_takes(staging, output):
                 raise
 
 
-def main():
-    for s in (sys.stdout, sys.stderr):
-        try:
-            s.reconfigure(encoding='utf-8', errors='replace')
-        except Exception:
-            pass
-
-    parser = argparse.ArgumentParser(description='VoxCPM2 Ultimate Cloning 語音生成')
+def build_parser():
+    parser = argparse.ArgumentParser(prog='clone.py', description='VoxCPM2 Ultimate Cloning 語音生成')
     parser.add_argument('text', nargs='?', help='要生成的文字')
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument('--file', '-f', help='從文字檔讀取要生成的內容')
@@ -227,18 +197,46 @@ def main():
     parser.add_argument('--raw', action='store_true', help='跳過去靜音、濾波與 −15 LUFS 後處理')
     parser.add_argument('--verify', action='store_true', help='生成後用本機 faster-whisper 執行聽寫檢核')
     parser.add_argument('--dry-run', action='store_true', help='顯示送入模型的文字與多音提示')
-    args = parser.parse_args()
+    parser.add_argument('--cfg', type=float, default=None,
+                        help='cfg_value（預設 voice_prep.CFG_VALUE＝2.0；越高越貼文字、越低越自然）')
+    parser.add_argument('--no-server', action='store_true',
+                        help='不使用常駐生成服務（voice_server.py），一律在這個行程載入模型')
+    return parser
+
+
+def main(argv=None, *, model_provider=None, prompt_caches=None):
+    """argv=None 讀命令列。voice_server.py 會帶 model_provider（已載入的模型）與跨請求共用的 prompt_caches 呼叫。"""
+    import voice_prep as vp
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.batch and (args.text is not None or args.output is not None):
         parser.error('--batch 已在清單裡指定文字與輸出，請移除單筆的文字或 --output。')
     if args.takes < 1:
         parser.error('--takes 至少為 1。')
+    if args.cfg is None:
+        args.cfg = vp.CFG_VALUE
+    elif not 0 < args.cfg <= 10:
+        parser.error('--cfg 需介於 0 與 10 之間。')
+
+    # 常駐服務有在跑就交給它（省下每次 10～25 秒的模型載入）；沒在跑就照舊在這裡載
+    if model_provider is None and not args.dry_run and not args.no_server:
+        import voice_server
+        code = voice_server.forward(sys.argv[1:] if argv is None else list(argv))
+        if code is not None:
+            return code
+
     try:
         jobs = load_jobs(args)
     except (OSError, ValueError) as e:
         parser.error(str(e))
 
     from tts_lexicon import load_lexicon
-    import voice_prep as vp
+
+    if args.reference:
+        named = sorted({voice for _, _, voice in jobs})
+        print(f'⚠️ --reference 指定了參考音，{"、".join(named)} 一律改用：{args.reference}'
+              + (f'（逐字稿：{args.text_file}）' if args.text_file else '（逐字稿仍取自聲音資料夾，請確認對得上）'))
 
     prepared, lexicons, transcripts = [], {}, {}
     for i, (text, output, voice) in enumerate(jobs, 1):
@@ -266,16 +264,24 @@ def main():
                     transcripts[text_file] = Path(text_file).read_text(encoding='utf-8-sig').strip()
                 except (OSError, ValueError) as e:
                     parser.error(f'無法讀取「{voice}」的逐字稿：{e}')
-            prepared.append((text, say_text, output, voice, reference, transcripts[text_file]))
+            label = f'{voice}（參考音 {os.path.basename(reference)}）' if args.reference else voice
+            prepared.append((text, say_text, output, label, reference, transcripts[text_file]))
     if args.dry_run:
-        return
+        return 0
 
-    model = load_model(args.device or detect_device())
-    prompt_caches = {} if args.takes > 1 or len(prepared) > 1 else None
+    model = (model_provider or vp.load_model)(args.device)
+    if prompt_caches is None:
+        prompt_caches = {} if args.takes > 1 or len(prepared) > 1 else None
     for i, (text, say_text, output, voice, reference, prompt_text) in enumerate(prepared, 1):
         print(f'[{i}/{len(prepared)}] 生成 {voice} → {output}' if args.batch else f'聲音: {voice}')
         render_job(model, args, text, say_text, output, reference, prompt_text, prompt_caches)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
+    sys.exit(main())

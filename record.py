@@ -12,7 +12,9 @@ record.py - 麥克風錄音，取得 Ultimate Cloning 所需的參考音與逐�
   python record.py                          # 預設聲音「小吳」+ 預設文字
   python record.py --voice 我的聲音         # 指定聲音名稱
   python record.py --text-file my_text.txt  # 自訂朗讀文字
-  python record.py --seconds 30             # 錄 30 秒
+  python record.py --seconds 30             # 錄滿 30 秒自動停止（不加就按 Enter 停止）
+
+存檔前會去直流偏移、切掉頭尾空白、峰值正規化到 0.95（voice_prep.prep_reference，與 record_ui.py 相同）。
 """
 
 import os
@@ -24,7 +26,6 @@ import numpy as np
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 SAMPLE_RATE = 16000
-RECORD_SECONDS = 20
 
 
 def load_text(filepath=None):
@@ -35,8 +36,8 @@ def load_text(filepath=None):
         return f.read().strip()
 
 
-def record_audio(sr=SAMPLE_RATE):
-    """從系統麥克風錄音，按 Enter 開始，再按 Enter 停止。"""
+def record_audio(sr=SAMPLE_RATE, seconds=None):
+    """從系統麥克風錄音，按 Enter 開始；按 Enter 停止，或錄滿 seconds 秒自動停止。"""
     import sounddevice as sd
     import threading
 
@@ -53,23 +54,26 @@ def record_audio(sr=SAMPLE_RATE):
         input()
         stop_flag.set()
 
-    print('錄音中... 念完後按 Enter 停止')
+    print(f'錄音中... 錄滿 {seconds:g} 秒自動停止（也可以按 Enter 提早停）' if seconds else '錄音中... 念完後按 Enter 停止')
 
     enter_thread = threading.Thread(target=wait_for_enter, daemon=True)
     enter_thread.start()
 
     with sd.InputStream(samplerate=sr, channels=1, dtype=np.float32, callback=callback):
-        while not stop_flag.is_set():
+        t0 = time.time()
+        while not stop_flag.is_set() and not (seconds and time.time() - t0 >= seconds):
             time.sleep(0.1)
 
     print('\r錄音完成！                    ')
+    if not audio_chunks:
+        return np.zeros(0, dtype=np.float32)
     return np.concatenate(audio_chunks).flatten()
 
 
 def save_wav(audio, filepath, sr=SAMPLE_RATE):
     """存成 WAV 檔。"""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    audio_int16 = (audio * 32767).astype(np.int16)
+    audio_int16 = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
     with wave.open(filepath, 'w') as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
@@ -85,7 +89,11 @@ def main():
                         help='聲音名稱，存到 voices/<name>/（預設: 小吳）')
     parser.add_argument('--text-file', '-t',
                         help='朗讀文字檔（預設: texts/sample_text.txt）')
+    parser.add_argument('--seconds', '-s', type=float,
+                        help='錄滿幾秒自動停止（預設按 Enter 停止）')
     args = parser.parse_args()
+    if args.seconds is not None and args.seconds <= 0:
+        parser.error('--seconds 必須大於 0')
 
     text = load_text(args.text_file)
 
@@ -106,7 +114,13 @@ def main():
     print(f'字數: {len(text.replace(" ", "").replace(",", "").replace("。", ""))} 字')
     print(f'預計朗讀時間: 約 {len(text) // 5} 秒')
 
-    audio = record_audio()
+    from voice_prep import prep_reference
+    audio = record_audio(seconds=args.seconds)
+    if audio.size == 0 or float(np.abs(audio).max()) < 0.01:
+        sys.exit('幾乎沒有錄到聲音，請確認麥克風後再錄一次。')
+    audio = prep_reference(audio, SAMPLE_RATE)
+    if audio is None or len(audio) / SAMPLE_RATE < 2.0:
+        sys.exit('錄音太短（去掉頭尾空白後不到 2 秒），請完整念完整段文字再停止。')
     save_wav(audio, wav_path)
 
     # 同時存逐字稿

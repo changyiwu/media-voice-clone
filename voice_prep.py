@@ -20,6 +20,9 @@ voice_prep.py - VoxCPM2 生成前後的處理，clone.py、dialogue.py、auditio
   verify_pronunciation(...)     選用（僅 --verify 呼叫）：本機 faster-whisper（無 initial_prompt）＋ pypinyin 讀音比對
 模型位置：
   model_source()                VoxCPM2 權重的位置，給 VoxCPM.from_pretrained 用（見函式說明）
+  detect_device()／load_model() 裝置偵測（cuda → mps → cpu）與模型載入，clone.py、dialogue.py、voice_server.py 共用
+參考音：
+  prep_reference(audio, sr)     錄音存檔前：去直流偏移、切掉頭尾靜音（各留 0.2 秒）、峰值正規化到 0.95
 """
 import argparse
 import difflib
@@ -33,6 +36,9 @@ HF_MODEL_ID = 'openbmb/VoxCPM2'
 TARGET_LUFS = -15.0
 PEAK_MAX_DB = -1.0
 BUZZ_DB = 10.0
+# 克隆的 classifier-free guidance：越高越貼文字與參考音、越低越自然。clone.py 與 dialogue.py 共用，--cfg 可改
+# （原本 dialogue.py 用 1.5、clone.py 用 2.0；README 的 RTX 5060 Ti 實測數據是 2.0）
+CFG_VALUE = 2.0
 DIG = '零一二三四五六七八九'
 
 # OpenCC t2s 會把「活著、看著、睡著」的「著」原樣留下，簡體的「著」只念 zhù（著作）；
@@ -134,6 +140,38 @@ def model_source():
         if all(os.path.isfile(os.path.join(d, f)) for f in ('config.json', 'model.safetensors')):
             return d
     return HF_MODEL_ID
+
+
+def detect_device():
+    """問這台的 torch 有什麼可用：cuda → mps → cpu。
+
+    不讀舊版 install.ps1 寫的 .gpu_type：它跟著雲端硬碟同步，是最後一台跑安裝的電腦寫的，
+    兩個方向都會錯（別台寫 cpu 會讓有 GPU 的這台跑 CPU）。
+    """
+    import torch
+    if torch.cuda.is_available():
+        return 'cuda'
+    if getattr(torch.backends, 'mps', None) is not None and torch.backends.mps.is_available():
+        return 'mps'          # Apple Silicon
+    return 'cpu'
+
+
+def load_model(device=None):
+    """載入 VoxCPM2（clone.py、dialogue.py、voice_server.py 共用）。optimize 維持 False：見 AGENTS.md 階段四。"""
+    import time
+    from voxcpm import VoxCPM
+
+    device = device or detect_device()
+    print(f'裝置: {device}', flush=True)
+    src = model_source()
+    if src == HF_MODEL_ID:
+        print('載入 VoxCPM2 模型（首次會下載權重，約 4.7GB）...', flush=True)
+    else:
+        print(f'載入 VoxCPM2 模型（本機：{src}）...', flush=True)
+    t0 = time.time()
+    model = VoxCPM.from_pretrained(src, load_denoiser=False, device=device, optimize=False)
+    print(f'模型載入完成，耗時 {time.time()-t0:.1f}s', flush=True)
+    return model
 
 
 def _load_opencc(configs):
@@ -364,7 +402,8 @@ def generate_speech(model, text, reference, prompt_text, *, cfg_value, prompt_ca
             reference_wav_path=reference, cfg_value=cfg_value, inference_timesteps=10,
         )
 
-    key = (os.path.normcase(os.path.realpath(reference)), prompt_text)
+    # 帶上修改時間：常駐服務跨請求共用快取，同一個聲音重錄後不能沿用舊的編碼
+    key = (os.path.normcase(os.path.realpath(reference)), os.path.getmtime(reference), prompt_text)
     if key not in prompt_caches:
         prompt_caches[key] = build_cache(
             prompt_wav_path=reference, prompt_text=prompt_text, reference_wav_path=reference,
@@ -468,6 +507,30 @@ def poly_warnings(text):
 def mono(x):
     x = np.asarray(x, dtype=np.float32)
     return x.mean(axis=1) if x.ndim > 1 else x
+
+
+def prep_reference(audio, sr, pad=0.2, top_db=40, peak=0.95):
+    """參考音存檔前的整理（record_ui.py、record.py 共用，只用 numpy）：
+    去直流偏移 → 以 20 ms 音框 RMS 切掉頭尾低於最大值 top_db 的靜音（前後各留 pad 秒）→ 峰值正規化到 peak。
+    按下錄音到開口之間的空白、念完到按停止之間的空白都會被切掉；全段太小聲時回 None。
+    """
+    x = mono(audio).astype(np.float64)
+    if not x.size:
+        return None
+    x = x - x.mean()
+    n = max(1, int(0.02 * sr))
+    frames = len(x) // n
+    if frames:
+        rms = np.sqrt((x[:frames * n].reshape(frames, n) ** 2).mean(axis=1))
+        loud = np.flatnonzero(rms > rms.max() * 10 ** (-top_db / 20))
+        if loud.size:
+            a = max(0, loud[0] * n - int(pad * sr))
+            b = min(len(x), (loud[-1] + 1) * n + int(pad * sr))
+            x = x[a:b]
+    top = float(np.abs(x).max()) if x.size else 0.0
+    if top <= 0:
+        return None
+    return (x / top * peak).astype(np.float32)
 
 
 def trim(wav, sr, head=0.08, tail=0.15, top_db=40):
@@ -719,7 +782,6 @@ def compare_pronunciation(heard_text, expected_text, orig_text=None):
 
     best_sim = -1.0
     best_pair = (want_toks[0], heard_toks[0])
-    matched = False
     for wt in want_toks:
         wk = [k for _, k in wt]
         for ht in heard_toks:
@@ -737,13 +799,25 @@ def compare_pronunciation(heard_text, expected_text, orig_text=None):
                 best_sim = sim
                 best_pair = (wt, ht)
 
+    # 唯一的差異只是多念（或 ASR 多聽出）一兩個語助詞（呀、啦、喔…）時，不算念錯
+    wt, ht = best_pair
+    ops = [o for o in difflib.SequenceMatcher(None, [k for _, k in wt], [k for _, k in ht],
+                                              autojunk=False).get_opcodes() if o[0] != 'equal']
+    extra = [c for op, _, _, j1, j2 in ops if op == 'insert' for c, _ in ht[j1:j2]]
+    near = bool(ops) and all(op == 'insert' for op, *_ in ops) and len(extra) <= 2         and all(c in PARTICLES for c in extra)
+    if near:
+        reason = '；'.join(x for x in (reason, f'只多了語助詞「{"".join(extra)}」，視為吻合') if x)
     return {
-        'ok': matched,
+        'ok': near,
         'partial': partial,
         'sim': round(max(0.0, best_sim), 3),
-        'mismatch': _diff_summary(best_pair[0], best_pair[1]),
+        'mismatch': [] if near else _diff_summary(wt, ht),
         'reason': reason,
     }
+
+
+# 聽寫多出這些語助詞不算念錯（繁簡都列，比對前已轉簡體）
+PARTICLES = set('啊呀吧呢嗎吗嘛啦喔哦欸耶嗯哈')
 
 
 def _add_cuda_dll_dirs():
@@ -765,28 +839,31 @@ def _add_cuda_dll_dirs():
                     pass
 
 
-def _load_whisper():
-    """僅於 --verify 呼叫：自動尋找本機 faster-whisper；找不到時回傳 (None, 原因)。"""
-    if 'model' in _asr_cache:
-        return _asr_cache['model'], ''
-    if 'error' in _asr_cache:
-        return None, _asr_cache['error']
+def _load_whisper(device=None):
+    """僅於 --verify 呼叫：載入本機 faster-whisper；不能用時回傳 (None, 原因)。
+
+    只用本機已有的模型；本機沒有時不會默默下載（large-v3 約 3 GB），要設 WHISPER_ALLOW_DOWNLOAD=1 才下載。
+    device='cpu' 用在 GPU 轉錄失敗後的退路（ctranslate2 用到 cuBLAS 才載入，載模型成功不代表轉得動）。
+    """
+    key = device or 'auto'
+    if key in _asr_cache:
+        return _asr_cache[key]
 
     _add_cuda_dll_dirs()
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        msg = '未安裝 faster-whisper，無法執行 ASR 讀音驗證（可選功能，不影響生成）'
-        _asr_cache['error'] = msg
-        return None, msg
+        _asr_cache[key] = (None, '未安裝 faster-whisper，無法執行 ASR 讀音驗證（可選功能，不影響生成）')
+        return _asr_cache[key]
 
     dev, ct = 'cpu', 'int8'
-    try:
-        import torch
-        if torch.cuda.is_available():
-            dev, ct = 'cuda', 'float16'
-    except Exception:
-        pass
+    if device is None:
+        try:
+            import torch
+            if torch.cuda.is_available():
+                dev, ct = 'cuda', 'float16'
+        except Exception:
+            pass
 
     model_ref = os.environ.get('WHISPER_MODEL') or 'large-v3'
     ai_root = os.environ.get('AI_ROOT') or (r'C:\AI' if os.name == 'nt' else None)
@@ -798,14 +875,29 @@ def _load_whisper():
     try:
         try:
             m = WhisperModel(model_ref, local_files_only=True, **kw)
-        except Exception:
+        except Exception as e:
+            if os.environ.get('WHISPER_ALLOW_DOWNLOAD') != '1':
+                _asr_cache[key] = (None, f'本機找不到 faster-whisper 模型 {model_ref}（{type(e).__name__}）。'
+                                         '要下載（large-v3 約 3 GB）請設環境變數 WHISPER_ALLOW_DOWNLOAD=1；'
+                                         '或用 WHISPER_MODEL 指定本機模型資料夾')
+                return _asr_cache[key]
+            print(f'[verify] 下載 faster-whisper 模型 {model_ref}（WHISPER_ALLOW_DOWNLOAD=1）...', flush=True)
             m = WhisperModel(model_ref, **kw)
-        _asr_cache['model'] = m
-        return m, ''
+        _asr_cache[key] = (m, '')
     except Exception as e:
-        msg = f'faster-whisper 載入失敗：{e}'
-        _asr_cache['error'] = msg
-        return None, msg
+        _asr_cache[key] = (None, f'faster-whisper 載入失敗：{e}')
+    return _asr_cache[key]
+
+
+def _transcribe(model, wav_path):
+    segs, _ = model.transcribe(
+        str(wav_path),
+        language='zh',
+        beam_size=5,
+        initial_prompt=None,
+        condition_on_previous_text=False,
+    )
+    return _s2t_quiet(''.join(seg.text for seg in segs).strip())   # segs 是產生器，真正的運算在這裡
 
 
 def verify_pronunciation(wav_path, expected_text, orig_text=None):
@@ -817,14 +909,16 @@ def verify_pronunciation(wav_path, expected_text, orig_text=None):
         if model is None:
             err = err or 'ASR 模型不可用'
         else:
-            segs, _ = model.transcribe(
-                str(wav_path),
-                language='zh',
-                beam_size=5,
-                initial_prompt=None,
-                condition_on_previous_text=False,
-            )
-            heard = _s2t_quiet(''.join(s.text for s in segs).strip())
+            try:
+                heard = _transcribe(model, wav_path)
+            except Exception as e:
+                if getattr(model, 'model', None) is not None and getattr(model.model, 'device', 'cuda') == 'cpu':
+                    raise
+                print(f'[verify] GPU 轉錄失敗（{e}），改用 CPU 重試...', flush=True)
+                _asr_cache['auto'] = cpu = _load_whisper('cpu')    # 之後的候選直接用 CPU，不再每支失敗一次
+                if cpu[0] is None:
+                    raise RuntimeError(cpu[1]) from e
+                heard = _transcribe(cpu[0], wav_path)
             cmp_res = compare_pronunciation(heard, expected_text, orig_text=orig_text)
     except Exception as e:
         err = f'ASR 驗證失敗：{e}'
@@ -912,6 +1006,15 @@ def selftest():
     b_buzz = buzz_db(buzzy, sr)
     assert b_buzz > BUZZ_DB, f'合成窄頻峰值 buzz_db={b_buzz} <= {BUZZ_DB}'
 
+    # 5b. prep_reference：去直流、切頭尾空白（各留 0.2 秒）、峰值 0.95
+    sr16 = 16000
+    tone = 0.3 * np.sin(2 * np.pi * 220 * np.arange(3 * sr16) / sr16)
+    rec = np.concatenate([np.zeros(2 * sr16), tone, np.zeros(sr16)]) + 0.1   # 前 2 秒、後 1 秒空白，加直流
+    ref = prep_reference(rec, sr16)
+    assert abs(len(ref) / sr16 - 3.4) < 0.05, f'切頭尾後長度 {len(ref) / sr16:.2f}s'
+    assert abs(float(np.abs(ref).max()) - 0.95) < 1e-3 and abs(float(ref.mean())) < 0.05
+    assert prep_reference(np.zeros(sr16), sr16) is None
+
     # 6. 若環境有 pypinyin，一併驗證讀音／變調／台灣覆寫邏輯
     try:
         import pypinyin  # noqa: F401
@@ -923,6 +1026,10 @@ def selftest():
         assert r3['ok'] is True, f'繁簡與 fix_zhe 比對失敗：{r3}'
         r5 = compare_pronunciation('我有兩個蘋果', '我有 2 個蘋果')
         assert r5['ok'] is True, f'數字前後空格不應擋變調：{r5}'
+        r6 = compare_pronunciation('今天天氣很好呀', '今天天氣很好')
+        assert r6['ok'] is True and not r6['mismatch'], f'多一個語助詞不應判不符：{r6}'
+        r7 = compare_pronunciation('今天天氣很', '今天天氣很好')
+        assert r7['ok'] is False and r7['mismatch'], f'漏念要判不符：{r7}'
         r4 = compare_pronunciation('完全不同', '應該吻合')
         assert r4['ok'] is False and r4['mismatch'], f'錯字比對失敗：{r4}'
     except ImportError:

@@ -17,7 +17,7 @@
 - [x] 階段二：確認 GPU 路徑可用（RTX 5060 Ti / CUDA，已實測生成成功）
 - [x] 階段三：錄音 UI 可用（`record_ui.py`，繞過 Smart App Control 封鎖）
 - [x] 階段四：評估 `optimize=True` — **結案：維持 `False`**。本機沒有 triton／`cl.exe`，`torch.compile` 會被靜默降級（`Warning: torch.compile disabled - triton is not installed`），暖機後 RTF 兩者同為 1.17、VRAM 同為 6.46GB，但 `optimize=True` 會多跑一次暖機生成、載入從 9.7s 變 13.0s。要真正生效得裝非官方的 `triton-windows`＋MSVC，有 Smart App Control 封鎖風險，不划算
-- [ ] 階段五：`clone.py --batch` 已支援多句共用一次模型載入與參考音編碼。仍需評估零星單句是否值得使用常駐服務
+- [x] 階段五：`clone.py --batch` 多句共用一次模型載入與參考音編碼；零星單句用常駐服務 `voice_server.py`（模型只載一次，`clone.py` 偵測到就自動交給它，閒置 30 分鐘自動結束釋放 VRAM）
 - [x] 階段六：RTX Spark（Windows on ARM）用 GPU 生成——`install.ps1` 建原生 ARM64＋CUDA 環境（NVIDIA 預覽版 PyTorch），**RTF 1.7**，失敗退回 x64 CPU（見〈裝置偵測〉）
 
 ## 資料夾結構
@@ -31,9 +31,10 @@ media-voice-clone/
 ├── record_ui.py              # 錄音 UI（唯一介面，僅用標準庫）
 ├── clone.py                  # Agent 工具：用聲音生成語音
 ├── dialogue.py               # Agent 工具：多聲音對話
+├── voice_server.py           # 常駐生成服務（模型只載一次，clone.py 自動使用）
 ├── tts_lexicon.py            # 讀音替換表載入（clone.py／dialogue.py 共用）
 ├── tts-lexicon.md            # 讀音替換表（六個 repo 各一份、內容相同）
-├── voice_prep.py             # 生成前後處理與檢核：讀音替換／數字轉中文／繁轉簡／fix_zhe、多音提醒、去靜音／濾波／−15 LUFS、嘶聲／嗡嗡聲偵測、選用 ASR 驗證（clone／dialogue／audition 共用）
+├── voice_prep.py             # 生成前後處理與檢核：讀音替換／數字轉中文／繁轉簡／fix_zhe、多音提醒、去靜音／濾波／−15 LUFS、嘶聲／嗡嗡聲偵測、選用 ASR 驗證、參考音整理、裝置偵測與模型載入（clone／dialogue／audition／record／voice_server 共用）
 ├── audition.py               # 候選串成試聽檔、聲學／可選 ASR 檢核、挑一支（搭配 clone.py --takes）
 ├── record.py                 # 命令列錄音（備案）
 ├── app.py                    # 舊版錄音 UI（gradio，本機無法執行）
@@ -65,7 +66,7 @@ media-voice-clone/
 | Python | **本機位置，不在專案裡**，依序找：① media-short-film 的 `%AI_ROOT%\Voice\venv`（`AI_ROOT` 預設 `C:\AI`；PC-YI-SL 有，torch cu130＋voxcpm，實測 RTF 1.5）→ ② 本專案自己的 `~\.local\share\media-voice-clone\.venv`（macOS `~/.local/share/media-voice-clone/.venv/bin/python`）。`install.ps1` 找到能用的 ① 就不另建（`-OwnEnv` 強制建 ②）；`start.bat`、`voice-clone` 技能同一個順序。下文指令裡的 `$py` 就是它，每個新 shell 先設：`$py = @("C:\AI\Voice\venv\Scripts\python.exe", "$HOME\.local\share\media-voice-clone\.venv\Scripts\python.exe" \| ? { Test-Path $_ })[0]`。① 屬於 media-short-film，**不要往裡面裝或升級套件**；它沒有 `sounddevice`，只影響 `record.py` |
 | 模型 | `openbmb/VoxCPM2`（Apache-2.0）。`voice_prep.model_source()` 依序找 `VOXCPM_MODEL` 環境變數 → `%AI_ROOT%\Voice\models\VoxCPM2`（media-short-film 裝的那份，`AI_ROOT` 預設 `C:\AI`）→ 都沒有才下載到 HuggingFace 快取。本機已有一份就不要再讓快取另存 4.7 GB |
 | 裝置 | 三種模式自動切換：NVIDIA CUDA／Apple Silicon MPS／CPU。`clone.py` 與 `dialogue.py` 直接問 torch（見〈裝置偵測〉） |
-| 效能 | 模型載入 ~9.7 秒（每次執行都要重載），尖峰 VRAM 6.46GB。RTF 隨稿長變化：719 字長稿 **1.0**、中等句 1.1~1.3、10 字以內短句 2.5~2.9（固定開銷攤不掉）。**長稿一次念完比拆成多次划算**。Windows on ARM（LT-YI-RS）：原生 ARM64＋RTX Spark GPU **RTF 1.7**、載入約 25 秒；退回 x64 模擬＋CPU 時極慢（**RTF ~42**，5.9 秒語音要 4 分鐘） |
+| 效能 | 模型載入 ~9.7 秒（每次執行都要重載；開著 `voice_server.py` 就只載一次），尖峰 VRAM 6.46GB。RTF 隨稿長變化：719 字長稿 **1.0**、中等句 1.1~1.3、10 字以內短句 2.5~2.9（固定開銷攤不掉）。**長稿一次念完比拆成多次划算**。Windows on ARM（LT-YI-RS）：原生 ARM64＋RTX Spark GPU **RTF 1.7**、載入約 25 秒；退回 x64 模擬＋CPU 時極慢（**RTF ~42**，5.9 秒語音要 4 分鐘） |
 | 輸出 | `output/cloned_voice.wav`（`--output` 可改） |
 
 > 所有指令都以專案目錄為工作目錄執行。若尚未安裝（`$py` 不存在）：Windows 請使用者雙擊 `install.bat`，macOS 跑 `pwsh -File install.ps1`（`.bat` 是 Windows 專屬啟動器，mac 沒有）。
@@ -92,7 +93,8 @@ media-voice-clone/
 |------|------|---------|
 | `clone.py` | 用已錄聲音生成語音 | `clone.py "文字" --voice <名稱>` |
 | `dialogue.py` | 多聲音對話 | 編輯腳本內對話清單後執行 |
-| `record.py` | 命令列錄音（備案） | `record.py --voice <名稱>` |
+| `voice_server.py` | 常駐生成服務（省每次的模型載入） | 背景執行 `voice_server.py`；`--stop` 結束 |
+| `record.py` | 命令列錄音（備案） | `record.py --voice <名稱> [--seconds 30]` |
 | `record_ui.py` | 錄音 UI（給人類用） | `start.bat` → http://127.0.0.1:7860 |
 
 ### clone.py — 用已錄製的聲音生成語音
@@ -112,8 +114,24 @@ media-voice-clone/
 - `--raw`：跳過後處理（預設：去頭尾靜音、highpass 70 Hz＋lowpass 11 kHz、響度 −15 LUFS、取樣峰值 ≤ −1 dBFS）
 - `--verify`：選用；生成後用本機 `faster-whisper`（不塞 `initial_prompt`）與 `pypinyin` 比對聽寫與讀音（預設不跑；未安裝時清楚提示略過，不影響生成）
 - `--dry-run`：只印送進模型的文字與多音／異讀風險提醒，不載模型
+- `--cfg <值>`：cfg_value（預設 `voice_prep.CFG_VALUE` = 2.0，`dialogue.py` 共用同一個預設）
+- `--reference`／`--text-file`：覆蓋參考音與逐字稿；`--batch` 時會套到每一筆並印出警告
+- `--no-server`：不交給常駐服務，在這個行程載入模型（要用 `--device` 換裝置時用這個）
+- `--takes N` 中途失敗或被中斷時，已生好的候選照樣發布成資料夾與 `audition.wav`
 
-送進模型前一律經 `voice_prep.to_model_text()`：`speakable()`（讀音替換表）→ 數字符號轉中文（整數／小數／百分比／分數／負號／`〇→零`／時間 `3:30`／範圍 `10-20`／日期 `2026/11/30`；`2` 接量詞與兩百／兩千／兩萬念「兩」）→ 繁轉簡（沒裝 `opencc` 就跳過）→ `fix_zhe()`（念 `zhe/zháo/zhuó` 的「著」改簡體「着」，保留「著作／顯著」等 `ZHU_WORDS`）。生成前無論是否 `--dry-run` 皆印出 `voice_prep.poly_warnings()` 多音／兩岸異讀風險提醒（不阻斷執行）。生成後經 `voice_prep.finish()`；響度 −15 LUFS 跟 media-video-specs、media-short-film 的成片目標一致。嘶聲（`hf_ratio`，4 kHz 以上能量比）與嗡嗡聲（`buzz_db`，2.5–9 kHz 窄頻峰值）一律在濾波**前**量：單抽若 `hf_raw > 0.30` 或 `buzz_db > 10.0` 會立即警示並建議改跑 `--takes 4`；`--takes` 會記在每支候選旁的 `.json`，`audition.py` 優先使用並標出「可能有嘶聲」「可能有嗡嗡聲」「音量離群」，且支援 `--verify`（可搭 `--text`）執行無 prompt ASR 聽寫比對。
+送進模型前一律經 `voice_prep.to_model_text()`：`speakable()`（讀音替換表）→ 數字符號轉中文（整數／小數／百分比／分數／負號／`〇→零`／時間 `3:30`／範圍 `10-20`／日期 `2026/11/30`；`2` 接量詞與兩百／兩千／兩萬念「兩」）→ 繁轉簡（沒裝 `opencc` 就跳過）→ `fix_zhe()`（念 `zhe/zháo/zhuó` 的「著」改簡體「着」，保留「著作／顯著」等 `ZHU_WORDS`）。生成前無論是否 `--dry-run` 皆印出 `voice_prep.poly_warnings()` 多音／兩岸異讀風險提醒（不阻斷執行）。生成後經 `voice_prep.finish()`；響度 −15 LUFS 跟 media-video-specs、media-short-film 的成片目標一致。嘶聲（`hf_ratio`，4 kHz 以上能量比）與嗡嗡聲（`buzz_db`，2.5–9 kHz 窄頻峰值）一律在濾波**前**量：單抽若 `hf_raw > 0.30` 或 `buzz_db > 10.0` 會立即警示並建議改跑 `--takes 4`；`--takes` 會記在每支候選旁的 `.json`，`audition.py` 優先使用並標出「可能有嘶聲」「可能有嗡嗡聲」「音量離群」，且支援 `--verify`（可搭 `--text`）執行無 prompt ASR 聽寫比對。`--verify` 只用本機已有的 whisper 模型，沒有就說明原因略過（設 `WHISPER_ALLOW_DOWNLOAD=1` 才下載 large-v3 約 3 GB；`WHISPER_MODEL` 可指定模型）；GPU 轉錄失敗自動改 CPU；聽寫只多一兩個語助詞（呀、啦、喔…）視為吻合。
+
+### voice_server.py — 常駐生成服務
+
+```powershell
+& $py voice_server.py            # 背景執行；載入模型後在 127.0.0.1:7861 等待
+& $py voice_server.py --stop     # 結束
+```
+
+- `clone.py` 啟動時先問服務在不在（只連本機，連不上立刻放棄）：在就把整條命令列交給它、輸出原樣印回；不在就照舊自己載模型。服務程式碼比現在的檔案舊（改過 `clone.py`／`voice_prep.py` 等）時也會自己載，改完程式要重啟服務
+- 一次只跑一個請求，其餘排隊；參考音編碼跨請求共用（以檔案修改時間判斷，重錄後自動重算）
+- 閒置 30 分鐘自動結束釋放 VRAM（`--idle-minutes 0` 不結束）；`VOXCPM_SERVER_PORT` 可換連接埠
+- Claude Code 用背景執行啟動，連續生成多句前開、做完 `--stop`
 
 ### dialogue.py — 用多個聲音生成對話
 
@@ -124,8 +142,8 @@ media-voice-clone/
 - 換聲音：改腳本頂部的 `SPEAKER_A` / `SPEAKER_B` 兩個常數（預設 `小吳` / `老柯`），對話清單與輸出檔名都會跟著走
 - 輸出：`output/dialogue_<A>_<B>.wav`
 - 自訂對話內容：編輯 `dialogue.py` 中的 `dialogue` 清單
-- 支援 `--dry-run`（只看正規化文字與全腳本多音提醒，不載模型）；開始生成前會先掃描全腳本列出 `poly_warnings()` 提醒，每句生成後濾波前若檢出高嘶聲／嗡嗡聲也會印出警示
-- 每句各自經 `voice_prep.finish()`（去頭尾靜音、濾波、−15 LUFS）再拼接，句間固定 0.4 秒，兩個聲音不會一大一小
+- 支援 `--dry-run`（只看正規化文字與全腳本多音提醒，不載模型）、`--cfg`、`--device`；載模型前先檢查每個聲音的參考音與逐字稿；開始生成前會先掃描全腳本列出 `poly_warnings()` 提醒，每句生成後濾波前若檢出高嘶聲／嗡嗡聲也會印出警示
+- 每句各自經 `voice_prep.finish()`（去頭尾靜音、濾波、−15 LUFS）再拼接，句間固定 0.4 秒（最後一句後面不加），兩個聲音不會一大一小
 - 模型只載入一次、逐句切換聲音，攤下來每句只多約 10 秒。實測 8 句 35.8 秒對話共 59 秒（**第一句是暖機、會特別慢**，之後穩定在 RTF ~1.1）
 
 ### tts_lexicon.py — 讀音替換表
@@ -145,7 +163,7 @@ media-voice-clone/
 & $py record_ui.py --open
 ```
 
-瀏覽器端用 MediaRecorder 收音，經 Web Audio 重採樣成 16kHz 單聲道後在前端編成 WAV；伺服器端只用標準庫 `http.server`，存檔用 `soundfile`。只綁 `127.0.0.1`，不對外開放。
+瀏覽器端用 MediaRecorder 收音，經 Web Audio 重採樣成 16kHz 單聲道後在前端編成 WAV；伺服器端只用標準庫 `http.server`，存檔前經 `voice_prep.prep_reference()`（去直流偏移、切掉頭尾空白各留 0.2 秒、峰值 0.95；`record.py` 同一套），存檔用 `soundfile`。只綁 `127.0.0.1`，並檢查 Host／Origin、存檔要求 `Content-Type: audio/wav`（擋其他網站在背景偷送請求）。
 
 ## 聲音管理
 
@@ -158,7 +176,7 @@ media-voice-clone/
 
 ## 裝置偵測
 
-`clone.py`／`dialogue.py` 的 `detect_device()` **直接問這台的 torch**：cuda → mps → cpu；`--device` 可強制指定。
+`voice_prep.detect_device()`（`clone.py`／`dialogue.py`／`voice_server.py` 共用）**直接問這台的 torch**：cuda → mps → cpu；`--device` 可強制指定。
 
 - **不再用 `.gpu_type`**：它跟著雲端硬碟同步，是最後一台跑安裝的電腦寫的，兩個方向都會錯（NB-Yi 寫 `cpu` 會讓有 GPU 的 PC-YI-SL 跑 CPU）。`install.ps1` 不再寫它，還會刪掉舊檔
 - 用不用得到 GPU 取決於**這台的環境裝的是哪種 torch**，那是 `install.ps1` 依硬體決定的：
