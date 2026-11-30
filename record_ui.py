@@ -8,7 +8,8 @@ gradio 會被 Code Integrity 封鎖而無法啟動，此版本不受影響。
 
 音訊處理分工：
   瀏覽器端  MediaRecorder 收音 → Web Audio 解碼 → 重採樣 16kHz 單聲道 → 編碼 WAV
-  伺服器端  soundfile 讀取 → 峰值正規化 → 存成 voices/<名稱>/ref_voice.wav
+  伺服器端  soundfile 讀取 → 去直流偏移、切頭尾空白、峰值正規化（voice_prep.prep_reference）
+            → 存成 voices/<名稱>/ref_voice.wav
 
 用法：
   python record_ui.py              # http://127.0.0.1:7860
@@ -102,14 +103,19 @@ def save_recording(name, wav_bytes):
         import resampy
         audio = resampy.resample(audio, sr, SAMPLE_RATE)
 
-    duration = len(audio) / SAMPLE_RATE
-    if duration < MIN_DURATION:
-        return False, "錄音只有 %.1f 秒，太短了。請完整念完整段文字（約 20 秒）。" % duration
-
     peak = float(np.abs(audio).max())
     if peak < MIN_PEAK:
         return False, "幾乎沒有錄到聲音（峰值 %.4f）。請確認麥克風有被選到，並靠近一點再錄一次。" % peak
-    audio = audio / peak * 0.95
+
+    # 去直流偏移、切掉按下錄音到開口、念完到按停止之間的空白（各留 0.2 秒），再把峰值調到 0.95
+    from voice_prep import prep_reference
+    raw_duration = len(audio) / SAMPLE_RATE
+    audio = prep_reference(audio, SAMPLE_RATE)
+    if audio is None:
+        return False, "錄音是空的，請重新錄一次。"
+    duration = len(audio) / SAMPLE_RATE
+    if duration < MIN_DURATION:
+        return False, "錄音只有 %.1f 秒（去掉頭尾空白後），太短了。請完整念完整段文字（約 20 秒）。" % duration
 
     vdir = voice_dir_for(name)
     if vdir is None:
@@ -124,7 +130,9 @@ def save_recording(name, wav_bytes):
     lines = []
     if overwrote:
         lines.append("已覆蓋原本的「%s」。" % name)
-    lines.append("聲音「%s」錄製成功！（%.0f 秒）" % (name, duration))
+    trimmed = raw_duration - duration
+    lines.append("聲音「%s」錄製成功！（%.0f 秒%s）" % (
+        name, duration, "，已切掉頭尾空白 %.1f 秒" % trimmed if trimmed >= 0.5 else ""))
     lines.append("")
     lines.append("目前已錄製的聲音：%s" % "、".join(list_voices()))
     lines.append("")
