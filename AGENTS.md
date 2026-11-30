@@ -113,7 +113,7 @@ media-voice-clone/
 - `--verify`：選用；生成後用本機 `faster-whisper`（不塞 `initial_prompt`）與 `pypinyin` 比對聽寫與讀音（預設不跑；未安裝時清楚提示略過，不影響生成）
 - `--dry-run`：只印送進模型的文字與多音／異讀風險提醒，不載模型
 
-送進模型前一律經 `voice_prep.to_model_text()`：`speakable()`（讀音替換表）→ 數字符號轉中文（整數／小數／百分比／分數／負號／`〇→零`）→ 繁轉簡（沒裝 `opencc` 就跳過）→ `fix_zhe()`（念 `zhe/zháo/zhuó` 的「著」改簡體「着」，保留「著作／顯著」等 `ZHU_WORDS`）。生成前無論是否 `--dry-run` 皆印出 `voice_prep.poly_warnings()` 多音／兩岸異讀風險提醒（不阻斷執行）。生成後經 `voice_prep.finish()`；響度 −15 LUFS 跟 media-video-specs、media-short-film 的成片目標一致。嘶聲（`hf_ratio`，4 kHz 以上能量比）與嗡嗡聲（`buzz_db`，2.5–9 kHz 窄頻峰值）一律在濾波**前**量：單抽若 `hf_raw > 0.30` 或 `buzz_db > 10.0` 會立即警示並建議改跑 `--takes 4`；`--takes` 會記在每支候選旁的 `.json`，`audition.py` 優先使用並標出「可能有嘶聲」「可能有嗡嗡聲」「音量離群」，且支援 `--verify`（可搭 `--text`）執行無 prompt ASR 聽寫比對。
+送進模型前一律經 `voice_prep.to_model_text()`：`speakable()`（讀音替換表）→ 數字符號轉中文（整數／小數／百分比／分數／負號／`〇→零`／時間 `3:30`／範圍 `10-20`／日期 `2026/11/30`；`2` 接量詞與兩百／兩千／兩萬念「兩」）→ 繁轉簡（沒裝 `opencc` 就跳過）→ `fix_zhe()`（念 `zhe/zháo/zhuó` 的「著」改簡體「着」，保留「著作／顯著」等 `ZHU_WORDS`）。生成前無論是否 `--dry-run` 皆印出 `voice_prep.poly_warnings()` 多音／兩岸異讀風險提醒（不阻斷執行）。生成後經 `voice_prep.finish()`；響度 −15 LUFS 跟 media-video-specs、media-short-film 的成片目標一致。嘶聲（`hf_ratio`，4 kHz 以上能量比）與嗡嗡聲（`buzz_db`，2.5–9 kHz 窄頻峰值）一律在濾波**前**量：單抽若 `hf_raw > 0.30` 或 `buzz_db > 10.0` 會立即警示並建議改跑 `--takes 4`；`--takes` 會記在每支候選旁的 `.json`，`audition.py` 優先使用並標出「可能有嘶聲」「可能有嗡嗡聲」「音量離群」，且支援 `--verify`（可搭 `--text`）執行無 prompt ASR 聽寫比對。
 
 ### dialogue.py — 用多個聲音生成對話
 

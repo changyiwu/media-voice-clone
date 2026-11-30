@@ -4,7 +4,8 @@ voice_prep.py - VoxCPM2 生成前後的處理，clone.py、dialogue.py、auditio
 
 生成前（文字）：
   to_model_text(text, lexicon)  讀音替換表 → 數字符號轉中文 → 繁轉簡 → fix_zhe。
-                                數字符號含 〇→零、整數／小數／百分比／分數／負號，保留常見標點停頓與英文詞。
+                                數字符號含 〇→零、整數／小數／百分比／分數／負號、時間（3:30）、範圍（10-20）、
+                                日期（2026/11/30），2 接量詞與兩百／兩千／兩萬念「兩」，保留常見標點停頓與英文詞。
                                 VoxCPM2 念簡體字比繁體穩（media-short-film 實測），沒裝 opencc 就跳過繁轉簡。
                                 繁轉簡後把念 zhe／zháo／zhuó 的「著」改簡體「着」，保留「著作／顯著」等念 zhù 的詞。
                                 字幕、逐字稿照原文。
@@ -230,6 +231,11 @@ def int_zh_full(n):
     return ''.join(parts)
 
 
+def liang(zh):
+    """照位值念的整數改口語：開頭的二百／二萬／二億 → 兩，任何位置的二千 → 兩千（十二萬、一千二百不動）。"""
+    return re.sub(r'^二(?=[百萬億])', '兩', zh).replace('二千', '兩千')
+
+
 def num_zh(tok, *, full=False):
     """數字字串（可含負號與小數點）轉中文讀法。"""
     s = str(tok).strip().replace(',', '')
@@ -240,7 +246,7 @@ def num_zh(tok, *, full=False):
     def read_integer(digits):
         if (len(digits) > 1 and int(digits[0]) == 0) or len(digits) > 20:
             return ''.join(DIG[int(c)] for c in digits)
-        return (int_zh_full if full else int_zh)(int(digits))
+        return liang((int_zh_full if full else int_zh)(int(digits)))
 
     if '.' in s:
         a, b = s.split('.', 1)
@@ -258,11 +264,56 @@ _PCT_RE = re.compile(rf'{_NUM_START}([-−]?{_DECIMAL})\s*[%％]')
 _FRAC_RE = re.compile(rf'{_NUM_START}(?<!/)([-−]?{_INTEGER})\s*/\s*({_INTEGER}){_NUM_END}(?!/)')
 _NUM_RE = re.compile(rf'{_NUM_START}([-−]?{_DECIMAL}){_NUM_END}')
 _YEAR_SUFFIX = re.compile(r'(?:\s*年(?!(?:級|期))|([/-])\d{1,2}\1\d{1,2}(?!\d))')
+# 2026/11/30、2026-11-30 → 2026年11月30日（之後再照一般規則轉中文）
+_DATE_RE = re.compile(r'(?<![\d./-])(\d{4})([/-])(0?[1-9]|1[0-2])\2(0?[1-9]|[12]\d|3[01])(?![\d./-])')
+# 3:30、14:05:09 → 三點三十分、十四點零五分九秒（分鐘一定兩位數，避開 1:2 這種比例）
+_TIME_RE = re.compile(r'(?<![\d:.])([01]?\d|2[0-4])[:：]([0-5]\d)(?:[:：]([0-5]\d))?(?![\d:])')
+# 10-20 分、3~5 天、10–20% → 10到20分、3到5天、10%到20%。連字號只在後數比較大、後面接中文時才算範圍，
+# 「5-3=2」「5-3 等於 2」這種減法不動；~ 與 – 一律當範圍
+_RANGE_RE = re.compile(
+    rf'{_NUM_START}({_DECIMAL})(\s*[%％])?\s*([-~～–—])\s*({_DECIMAL})(\s*[%％])?(?![\d.])'
+    r'(?=(\s*)(等於|[=＝])?)'
+)
+# 數字剛好是 2、後面接量詞 → 「兩」（兩個、兩年、兩點）；第 2 名、2 月、2 號、2 年級照念「二」
+_LIANG_UNIT = re.compile(
+    r'\s*(?:個|位|名|次|件|條|張|本|隻|支|台|臺|輛|種|天|週|周|小時|分鐘|秒|點|歲|倍|杯|碗|瓶|雙|對|頁|'
+    r'塊|元|角|斤|公|里|尺|寸|組|項|題|人|份|套|篇|首|句|段|堂|節|間|家|所|座|棵|朵|顆|粒|片|根|枝|把|'
+    r'場|遍|趟|口|餐|輪|年(?!級|度))'
+)
+
+
+def _date(m):
+    return f'{m.group(1)}年{int(m.group(3))}月{int(m.group(4))}日'
+
+
+def _time(m):
+    h, mi, se = int(m.group(1)), int(m.group(2)), m.group(3)
+    out = ('兩' if h == 2 else int_zh(h)) + '點'
+    if mi or se:
+        out += ('零' + DIG[mi] if 0 < mi < 10 else int_zh(mi)) + '分'
+    if se and int(se):
+        out += ('零' + DIG[int(se)] if int(se) < 10 else int_zh(int(se))) + '秒'
+    return out
+
+
+def _range(m):
+    a, pa, dash, b, pb, _, eq = m.groups()
+    if dash == '-':
+        follow = m.string[m.end():].lstrip()[:1]
+        if eq or not (_is_cjk(follow) or pb) or float(b.replace(',', '')) <= float(a.replace(',', '')):
+            return m.group(0)
+    pct = (pa or pb or '').strip()
+    return f'{a}{pct}到{b}{pct}'
 
 
 def normalize_numbers(text, *, full=False):
-    """數量照位值、四位年份逐字念。full=True 也將年份照位值轉換，供 ASR 比對。"""
+    """數量照位值、四位年份逐字念。full=True 也將年份照位值轉換，供 ASR 比對。
+    另處理：2 接量詞念「兩」、2000／20000 念兩千／兩萬、時間 3:30、範圍 10-20、日期 2026/11/30。
+    """
     s = text.replace('〇', '零').replace('……', '，').replace('——', '，')
+    s = _DATE_RE.sub(_date, s)
+    s = _TIME_RE.sub(_time, s)
+    s = _RANGE_RE.sub(_range, s)
 
     def _pct(m):
         raw = m.group(1)
@@ -278,6 +329,9 @@ def normalize_numbers(text, *, full=False):
 
     def _number(m):
         raw = m.group(1)
+        if raw == '2' and _LIANG_UNIT.match(m.string, m.end()) \
+                and not re.search(r'第\s*$', m.string[:m.start()]):
+            return '兩'
         year = len(raw) == 4 and raw.isdecimal() and _YEAR_SUFFIX.match(m.string, m.end())
         return num_zh(raw, full=full or not year)
 
@@ -562,6 +616,8 @@ def _pron_tokens(text):
             if cjk_chars:
                 brk.add(len(cjk_chars) - 1)
             seq.append(('ascii', ch.upper()))
+        elif ch.isspace():
+            continue                                     # 「有 兩 個」數字前後的空格不是停頓，不擋變調
         else:
             if cjk_chars:
                 brk.add(len(cjk_chars) - 1)
@@ -819,6 +875,17 @@ def selftest():
     assert normalize_numbers('收入 1200 元，100,010,001 人。') == (
         '收入 一千二百 元，一億零一萬零一 人。'
     )
+    # 「兩」、時間、範圍、日期
+    assert normalize_numbers('我有 2 個，共 2000 人、20000 元、200 頁、12000 人、120000 人') == (
+        '我有 兩 個，共 兩千 人、兩萬 元、兩百 頁、一萬兩千 人、十二萬 人'
+    )
+    assert normalize_numbers('第 2 名、2 月 2 號、2 年級、讀 2 年、2.5 公斤') == (
+        '第 二 名、二 月 二 號、二 年級、讀 兩 年、二點五 公斤'
+    )
+    assert normalize_numbers('3:30 開會，2:05 到，比例 1:2') == '三點三十分 開會，兩點零五分 到，比例 一:二'
+    assert normalize_numbers('10-20 分、3~5 天、10–20%') == '十到二十 分、三到五 天、百分之十到百分之二十'
+    assert normalize_numbers('5-3=2，5-3 等於 2') == '五-三=二，五-三 等於 二'
+    assert normalize_numbers('2026/11/30、2026-01-05') == '二零二六年十一月三十日、二零二六年一月五日'
 
     # 3. to_model_text
     lex = {'括號': '瓜號'}
@@ -854,6 +921,8 @@ def selftest():
         assert r2['ok'] is True, f'台灣質數覆寫比對失敗：{r2}'
         r3 = compare_pronunciation('什麼時候活着寫著作', '什么时候活着写著作')
         assert r3['ok'] is True, f'繁簡與 fix_zhe 比對失敗：{r3}'
+        r5 = compare_pronunciation('我有兩個蘋果', '我有 2 個蘋果')
+        assert r5['ok'] is True, f'數字前後空格不應擋變調：{r5}'
         r4 = compare_pronunciation('完全不同', '應該吻合')
         assert r4['ok'] is False and r4['mismatch'], f'錯字比對失敗：{r4}'
     except ImportError:
