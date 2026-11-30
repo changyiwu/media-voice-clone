@@ -410,7 +410,19 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self._send(code, body, "application/json; charset=utf-8")
 
+    def _trusted(self):
+        """只接受從本機網址來的請求：Host 擋 DNS rebinding，Origin 擋其他網站在背景偷送請求。"""
+        port = self.server.server_port
+        allowed = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+        if (self.headers.get("Host") or "").lower() not in allowed:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin.lower() in {"http://" + h for h in allowed}
+
     def do_GET(self):
+        if not self._trusted():
+            self._send(403, b"forbidden", "text/plain; charset=utf-8")
+            return
         path = urlparse(self.path).path
         if path == "/":
             self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
@@ -425,6 +437,11 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path != "/api/save":
             self._send(404, b"not found", "text/plain; charset=utf-8")
+            return
+        # 一定要 audio/wav：跨站的 no-cors 請求只能送 text/plain 之類的簡單類型，送 audio/wav 會先預檢而被瀏覽器擋下
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if not self._trusted() or ctype != "audio/wav":
+            self._json(403, {"ok": False, "msg": "拒絕來自錄音頁以外的請求。"})
             return
 
         raw_name = (parse_qs(parsed.query).get("name") or [""])[0]

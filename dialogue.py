@@ -53,12 +53,20 @@ def detect_device():
 
 
 def load_voice(voice_name):
-    """讀取指定聲音的參考音與逐字稿。"""
+    """讀取指定聲音的參考音與逐字稿；缺檔直接結束（在載入模型之前呼叫，不必白等）。"""
     voice_dir = os.path.join(REPO_DIR, "voices", voice_name)
     ref_wav = os.path.join(voice_dir, "ref_voice.wav")
     prompt_file = os.path.join(voice_dir, "prompt.txt")
-    with open(prompt_file, "r", encoding="utf-8") as f:
-        prompt_text = f.read().strip()
+    if not os.path.isfile(ref_wav):
+        sys.exit(f"找不到「{voice_name}」的參考音檔：{ref_wav}")
+    try:
+        # utf-8-sig：逐字稿用記事本存過會帶 BOM，不去掉的話這個隱形字元會一起送進模型
+        with open(prompt_file, "r", encoding="utf-8-sig") as f:
+            prompt_text = f.read().strip()
+    except (OSError, ValueError) as e:
+        sys.exit(f"無法讀取「{voice_name}」的逐字稿：{e}")
+    if not prompt_text:
+        sys.exit(f"「{voice_name}」的逐字稿是空的：{prompt_file}")
     return ref_wav, prompt_text
 
 
@@ -99,6 +107,12 @@ def main():
                 print(f"        改寫後: {say_text}")
         return
 
+    # 先確認兩個聲音都在，再花時間載模型
+    voices = {}
+    for name in dict.fromkeys(speaker for speaker, _ in dialogue):
+        voices[name] = load_voice(name)
+        print(f"  已載入聲音: {name}")
+
     from voxcpm import VoxCPM
     import soundfile as sf
 
@@ -110,13 +124,7 @@ def main():
     model = VoxCPM.from_pretrained(src, load_denoiser=False, device=device, optimize=False)
     print(f"模型載入完成，耗時 {time.time()-t0:.1f}s\n")
 
-    # 預載兩個聲音的參考資料
-    voices = {}
-    for name in [SPEAKER_A, SPEAKER_B]:
-        voices[name] = load_voice(name)
-        print(f"  已載入聲音: {name}")
-
-    print(f"\n開始生成對話（{len(dialogue)} 句）...\n")
+    print(f"開始生成對話（{len(dialogue)} 句）...\n")
 
     clips = []
     prompt_caches = {}
@@ -133,6 +141,8 @@ def main():
         )
         elapsed = time.time() - t1
         duration = len(wav) / sr
+        if not duration:
+            sys.exit(f"第 {i} 句模型傳回空音訊，請重跑或改寫這句。")
 
         # 濾波前檢核高嘶聲／嗡嗡聲
         hf_raw = round(vp.hf_ratio(wav, sr), 3)
@@ -148,10 +158,10 @@ def main():
         if issues:
             print(f"        ⚠️ 聲學警示：{'；'.join(issues)}")
 
-        # 句子之間加 0.4 秒停頓
-        pause = np.zeros(int(0.4 * sr), dtype=wav.dtype)
+        # 句子之間加 0.4 秒停頓（最後一句後面不加）
+        if clips:
+            clips.append(np.zeros(int(0.4 * sr), dtype=wav.dtype))
         clips.append(wav)
-        clips.append(pause)
 
     # 拼接所有片段
     full_audio = np.concatenate(clips)
