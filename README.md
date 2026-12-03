@@ -155,6 +155,8 @@ Windows 用 `start.bat` 啟動後，保留命令視窗即可繼續錄音，按 C
 
 VoxCPM2 不支援注音標記，多音字、英文詞念錯只能改字。`clone.py`、`dialogue.py` 送進模型前會先套讀音替換表 `tts-lexicon.md`（Markdown 表格 `| 原文 | 改寫 | 說明 |`），並印出改寫後的文字；參考音的逐字稿不受影響。
 
+`clone.py` 與 `dialogue.py` 的多音字預警優先查教育部離線辭典。共用 `~/.math-rap-video/moe_index.sqlite`。新電腦從教育部國語辭典公眾授權網（https://language.moe.gov.tw/）的「資料下載」取得簡編本 `dict_concised_2014_*.zip`、修訂本 `dict_revised_2015_*.zip`，把 ZIP 或 XLSX 放到 `~/.math-rap-video/moe/`，首次查詢會自動建索引。原檔與索引留在本機。更新辭典後用 `python moe_offline.py --build-index` 重建。 缺少資料時沿用 pypinyin 或內建清單。
+
 | 原文 | 改寫 | 原因 |
 |---|---|---|
 | 奇數 | 基數 | 奇讀 jī |

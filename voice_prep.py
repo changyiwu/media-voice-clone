@@ -9,7 +9,7 @@ voice_prep.py - VoxCPM2 生成前後的處理，clone.py、dialogue.py、auditio
                                 VoxCPM2 念簡體字比繁體穩（media-short-film 實測），沒裝 opencc 就跳過繁轉簡。
                                 繁轉簡後把念 zhe／zháo／zhuó 的「著」改簡體「着」，保留「著作／顯著」等念 zhù 的詞。
                                 字幕、逐字稿照原文。
-  poly_warnings(text)           輕量多音／兩岸異讀風險提醒（不阻斷執行；有裝 pypinyin 列出推測讀音，沒有則用內建清單）。
+  poly_warnings(text)           多音／兩岸異讀風險提醒（優先查教育部離線辭典，可對比 pypinyin，缺資料用原有提醒）。
 生成後（聲音，numpy 陣列）：
   finish(wav, sr)               去頭尾靜音（保留開頭 80 ms、結尾 150 ms）→ highpass 70 Hz＋lowpass 11 kHz（濾低頻轟聲與嘶聲）
                                 → 響度調到 TARGET_LUFS（−15，與 media-video-specs、media-short-film 的成片目標相同），
@@ -28,9 +28,12 @@ import argparse
 import difflib
 import os
 import re
+import sqlite3
 import sys
 
 import numpy as np
+
+import moe_offline
 
 HF_MODEL_ID = 'openbmb/VoxCPM2'
 TARGET_LUFS = -15.0
@@ -425,7 +428,7 @@ def _is_cjk(ch):
 
 def poly_warnings(text):
     """檢查高風險多音／兩岸異讀風險，回傳提示字串清單（不阻斷執行）。
-    有安裝 pypinyin 時補充推測讀音，沒有則僅靠內建高風險字詞清單零依賴運作。
+    優先查本機教育部辭典，缺資料時用 pypinyin 或內建高風險字詞清單。
     """
     if not text:
         return []
@@ -447,6 +450,11 @@ def poly_warnings(text):
         py_mod = (Style, pinyin, PHRASES_DICT)
     except ImportError:
         pass
+
+    try:
+        _append_moe_warnings(text, py_mod, covered, seen, warnings)
+    except (OSError, sqlite3.Error) as exc:
+        warnings.append(f'教育部離線辭典讀取失敗，改用讀音預警（{exc}）')
 
     if py_mod is None:
         for i, ch in enumerate(text):
@@ -502,6 +510,49 @@ def poly_warnings(text):
                 seen.add(key)
                 warnings.append(f'「{word}」的「{ch}」：{why}')
     return warnings
+
+
+def _append_moe_warnings(text, py_mod, covered, seen, warnings):
+    guesses = []
+    if py_mod:
+        style, pinyin, _ = py_mod
+        model_text = fix_zhe(_t2s_quiet(text))
+        if len(model_text) == len(text):
+            guesses = [row[0] for row in pinyin(
+                model_text, style=style.BOPOMOFO, errors=lambda part: list(part)
+            )]
+    for i, char in enumerate(text):
+        if i in covered or not _is_cjk(char) or char in SANDHI or char in '著着的了得地個們嗎呢吧啊':
+            continue
+        readings = moe_offline.char_readings(char)
+        if not readings:
+            continue
+        covered.add(i)
+        guess = guesses[i] if i < len(guesses) else ''
+        if guess.endswith('˙'):
+            guess = '˙' + guess[:-1]
+        if len(readings) == 1 and (not guess or readings[0] == guess):
+            continue
+        hits = moe_offline.word_readings(text, i)
+        sounds = set(sound for _, sound in hits)
+        word = hits[0][0] if hits else text[max(0, i - 1):i + 2]
+        if len(sounds) == 1:
+            sound = next(iter(sounds))
+            if (guess and guess == sound) or (not guess and sound == readings[0]):
+                continue
+            why = f'教育部辭典讀 {sound}，請核對詞義'
+            if guess:
+                why += f'（模型可能念 {guess}）'
+        elif len(readings) == 1:
+            why = f'教育部辭典讀 {readings[0]}（模型可能念 {guess}）'
+        elif char in POLY_WATCH:
+            why = f'教育部辭典收錄 {"／".join(readings)}，請依上下文核對'
+        else:
+            continue
+        key = (word, char)
+        if key not in seen:
+            seen.add(key)
+            warnings.append(f'「{word}」的「{char}」：{why}')
 
 
 def mono(x):
