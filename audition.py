@@ -7,7 +7,7 @@ clone.py --takes 4 會在 <輸出檔名>_takes/ 生出 s1…s4，並自動建好
 
 用法：
   python audition.py output/cloned_voice_takes                         → audition.wav＋每支的起始秒數、響度、高頻比、嗡嗡聲
-  python audition.py output/cloned_voice_takes --verify                → 另跑無 prompt faster-whisper 聽寫與讀音比對
+  python audition.py output/cloned_voice_takes --verify                → 另跑無 prompt 本機聽寫與讀音比對
   python audition.py output/cloned_voice_takes --pick s3 -o output/cloned_voice.wav   → 選定的那支複製成正式檔
 
 候選之間用嗶聲隔開（照順序 s1、s2…）；看印出來的「從第幾秒開始」對照。
@@ -166,7 +166,7 @@ def main():
     ap.add_argument('--pick', help='選定的候選（s3 或完整檔名）')
     ap.add_argument('--output', '-o', help='選定後複製成這個檔（和 --pick 一起用）')
     ap.add_argument('--verify', action='store_true',
-                    help='用本機 faster-whisper（無 initial_prompt）檢核各候選聽寫與讀音（預設不跑）')
+                    help='用本機聽寫（asr_core，無 initial_prompt）檢核各候選聽寫與讀音（預設不跑）')
     ap.add_argument('--text', help='預期念出的文字（搭配 --verify；未指定時優先使用候選 .json 裡的 text）')
     a = ap.parse_args()
     if a.pick:

@@ -112,7 +112,7 @@ media-voice-clone/
 - `--device cuda|cpu`：強制指定裝置（預設自動偵測）
 - `--takes N`：每句生 N 個候選（seed 1…N）到 `<輸出檔名>_takes/` 並串好 `audition.wav`。同名重跑依序加 `_2`、`_3`。用 `audition.py <這次的資料夾> --pick sK -o <正式檔>` 挑一支。使用者說「念得怪怪的」「換一個」時用這個，不要只重跑一次碰運氣
 - `--raw`：跳過後處理（預設：去頭尾靜音、highpass 70 Hz＋lowpass 11 kHz、響度 −15 LUFS、取樣峰值 ≤ −1 dBFS）
-- `--verify`：選用；生成後用本機 `faster-whisper`（不塞 `initial_prompt`）與 `pypinyin` 比對聽寫與讀音（預設不跑；未安裝時清楚提示略過，不影響生成）
+- `--verify`：選用；生成後用本機聽寫（不塞 `initial_prompt`）與 `pypinyin` 比對聽寫與讀音（預設不跑；沒有可用引擎時清楚提示略過，不影響生成）。聽寫引擎由共用核心 `asr_core.py`（正本在 media-toolkit）依序挑 faster-whisper → openai-whisper → Qwen3-ASR，Windows on ARM 走 Qwen3-ASR
 - `--dry-run`：只印送進模型的文字與多音／異讀風險提醒，不載模型
 - `--cfg <值>`：cfg_value（預設 `voice_prep.CFG_VALUE` = 2.0，`dialogue.py` 共用同一個預設）
 - `--reference`／`--text-file`：覆蓋參考音與逐字稿；`--batch` 時會套到每一筆並印出警告

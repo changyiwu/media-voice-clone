@@ -17,7 +17,7 @@ voice_prep.py - VoxCPM2 生成前後的處理，clone.py、dialogue.py、auditio
   lufs(wav, sr)                 整合響度（ITU-R BS.1770，K 加權＋閘門；跟 ffmpeg ebur128 同一套量法）
   hf_ratio(wav, sr)             4 kHz 以上能量佔比：正常人聲 0.01–0.2，VoxCPM2 偶爾生出 0.5 以上的嘶聲版本
   buzz_db(wav, sr)              2.5–9 kHz 窄頻嗡嗡聲檢測（與鄰近 320 Hz 頻段中位數比較；> BUZZ_DB 10.0 可能有持續嗡嗡聲）
-  verify_pronunciation(...)     選用（僅 --verify 呼叫）：本機 faster-whisper（無 initial_prompt）＋ pypinyin 讀音比對
+  verify_pronunciation(...)     選用（僅 --verify 呼叫）：本機聽寫（asr_core 三層退路，無 initial_prompt）＋ pypinyin 讀音比對
 模型位置：
   model_source()                VoxCPM2 權重的位置，給 VoxCPM.from_pretrained 用（見函式說明）
   detect_device()／load_model() 裝置偵測（cuda → mps → cpu）與模型載入，clone.py、dialogue.py、voice_server.py 共用
@@ -871,72 +871,31 @@ def compare_pronunciation(heard_text, expected_text, orig_text=None):
 PARTICLES = set('啊呀吧呢嗎吗嘛啦喔哦欸耶嗯哈')
 
 
-def _add_cuda_dll_dirs():
-    """讓 Windows / Linux 上的 ctranslate2 找到 pip 安裝的 CUDA runtime DLL。"""
-    import site
-    roots = [os.path.join(sp, 'nvidia') for sp in site.getsitepackages() + [site.getusersitepackages()]]
-    if os.name != 'nt':
-        return
-    for root in roots:
-        if not os.path.isdir(root):
-            continue
-        for sub in os.listdir(root):
-            bindir = os.path.join(root, sub, 'bin')
-            if os.path.isdir(bindir):
-                os.environ['PATH'] = bindir + os.pathsep + os.environ.get('PATH', '')
-                try:
-                    os.add_dll_directory(bindir)
-                except Exception:
-                    pass
-
-
 def _load_whisper(device=None):
-    """僅於 --verify 呼叫：載入本機 faster-whisper；不能用時回傳 (None, 原因)。
+    """僅於 --verify 呼叫：用共用核心 asr_core 載入本機聽寫引擎；不能用時回傳 (None, 原因)。
 
-    只用本機已有的模型；本機沒有時不會默默下載（large-v3 約 3 GB），要設 WHISPER_ALLOW_DOWNLOAD=1 才下載。
-    device='cpu' 用在 GPU 轉錄失敗後的退路（ctranslate2 用到 cuBLAS 才載入，載模型成功不代表轉得動）。
+    引擎依序挑 faster-whisper → openai-whisper → Qwen3-ASR（Windows on ARM 走最後一層），ASR_BACKEND 可強制指定；
+    GPU 載入或轉錄失敗時核心會自己退 CPU。
+    faster-whisper 只用本機已有的模型；本機沒有時不會默默下載（large-v3 約 3 GB），要設 WHISPER_ALLOW_DOWNLOAD=1 才下載。
     """
     key = device or 'auto'
     if key in _asr_cache:
         return _asr_cache[key]
-
-    _add_cuda_dll_dirs()
-    try:
-        from faster_whisper import WhisperModel
-    except ImportError:
-        _asr_cache[key] = (None, '未安裝 faster-whisper，無法執行 ASR 讀音驗證（可選功能，不影響生成）')
-        return _asr_cache[key]
-
-    dev, ct = 'cpu', 'int8'
-    if device is None:
-        try:
-            import torch
-            if torch.cuda.is_available():
-                dev, ct = 'cuda', 'float16'
-        except Exception:
-            pass
+    from asr_core import backend_status, try_load_asr
 
     model_ref = os.environ.get('WHISPER_MODEL') or 'large-v3'
-    ai_root = os.environ.get('AI_ROOT') or (r'C:\AI' if os.name == 'nt' else None)
-    cache_dir = os.path.join(ai_root, 'Voice', 'models', 'whisper') if ai_root else None
-    kw = {'device': dev, 'compute_type': ct}
-    if cache_dir and os.path.isdir(cache_dir):
-        kw['download_root'] = cache_dir
-
-    try:
-        try:
-            m = WhisperModel(model_ref, local_files_only=True, **kw)
-        except Exception as e:
-            if os.environ.get('WHISPER_ALLOW_DOWNLOAD') != '1':
-                _asr_cache[key] = (None, f'本機找不到 faster-whisper 模型 {model_ref}（{type(e).__name__}）。'
-                                         '要下載（large-v3 約 3 GB）請設環境變數 WHISPER_ALLOW_DOWNLOAD=1；'
-                                         '或用 WHISPER_MODEL 指定本機模型資料夾')
-                return _asr_cache[key]
+    m, why = try_load_asr(model_ref, device=key, local_files_only=True)
+    if m is None and backend_status()['faster'][0] and '載入失敗' in why:
+        if os.environ.get('WHISPER_ALLOW_DOWNLOAD') != '1':
+            why = (f'本機找不到 faster-whisper 模型 {model_ref}（{why}）。'
+                   '要下載（large-v3 約 3 GB）請設環境變數 WHISPER_ALLOW_DOWNLOAD=1；'
+                   '或用 WHISPER_MODEL 指定本機模型資料夾')
+        else:
             print(f'[verify] 下載 faster-whisper 模型 {model_ref}（WHISPER_ALLOW_DOWNLOAD=1）...', flush=True)
-            m = WhisperModel(model_ref, **kw)
-        _asr_cache[key] = (m, '')
-    except Exception as e:
-        _asr_cache[key] = (None, f'faster-whisper 載入失敗：{e}')
+            m, why = try_load_asr(model_ref, device=key, local_files_only=False)
+    if m is not None:
+        print(f'[verify] 聽寫引擎：{m.backend}', flush=True)
+    _asr_cache[key] = (m, '' if m is not None else (why or 'ASR 模型不可用'))
     return _asr_cache[key]
 
 
@@ -948,11 +907,11 @@ def _transcribe(model, wav_path):
         initial_prompt=None,
         condition_on_previous_text=False,
     )
-    return _s2t_quiet(''.join(seg.text for seg in segs).strip())   # segs 是產生器，真正的運算在這裡
+    return _s2t_quiet(''.join(seg.text for seg in segs).strip())
 
 
 def verify_pronunciation(wav_path, expected_text, orig_text=None):
-    """僅供 --verify 呼叫：以無 initial_prompt 的 faster-whisper 聽寫並與 pypinyin 讀音比對。
+    """僅供 --verify 呼叫：以無 initial_prompt 的本機聽寫（asr_core）並與 pypinyin 讀音比對。
     缺套件或模型不可用時清楚回傳不可用原因，不拋出例外中斷正常流程。
     """
     try:
@@ -960,16 +919,7 @@ def verify_pronunciation(wav_path, expected_text, orig_text=None):
         if model is None:
             err = err or 'ASR 模型不可用'
         else:
-            try:
-                heard = _transcribe(model, wav_path)
-            except Exception as e:
-                if getattr(model, 'model', None) is not None and getattr(model.model, 'device', 'cuda') == 'cpu':
-                    raise
-                print(f'[verify] GPU 轉錄失敗（{e}），改用 CPU 重試...', flush=True)
-                _asr_cache['auto'] = cpu = _load_whisper('cpu')    # 之後的候選直接用 CPU，不再每支失敗一次
-                if cpu[0] is None:
-                    raise RuntimeError(cpu[1]) from e
-                heard = _transcribe(cpu[0], wav_path)
+            heard = _transcribe(model, wav_path)   # GPU 轉錄失敗時 asr_core 會自己改用 CPU，之後的候選也直接用 CPU
             cmp_res = compare_pronunciation(heard, expected_text, orig_text=orig_text)
     except Exception as e:
         err = f'ASR 驗證失敗：{e}'

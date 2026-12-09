@@ -1,6 +1,11 @@
 {
   "source_repo": "media-toolkit",
   "files": {
+    "asr_core.py": {
+      "source": "asr/asr_core.py",
+      "commit": "eeb927d6ead94e085c58fe83e8ae280460779a0f",
+      "sha256": "c247cdb3c2bf9c7597713fd0edc65f9f012cca0acdd030e04974b117be1e9fdb"
+    },
     "moe_offline.py": {
       "source": "lexicon/moe_offline.py",
       "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
