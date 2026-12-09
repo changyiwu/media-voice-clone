@@ -40,7 +40,7 @@ media-voice-clone/
 ├── app.py                    # 舊版錄音 UI（gradio，本機無法執行）
 ├── webui_record.py           # 舊版網頁錄音（gradio，本機無法執行）
 ├── start.bat                 # 雙擊啟動錄音 UI
-├── install.bat / install.ps1 # 自動偵測 GPU + 安裝依賴（有 C:\AI\Voice\venv 就沿用，否則建在 ~/.local/share/media-voice-clone/.venv）
+├── install.bat / install.ps1 # 自動偵測 GPU + 安裝依賴（共用語音環境 %AI_ROOT%\Voice\venv 有就沿用；沒有時 Windows x64＋NVIDIA 由 voice_env.py 照共用清單建在那裡，其他電腦才建 ~/.local/share/media-voice-clone/.venv）
 ├── sac-pins.txt              # Smart App Control 放行的套件版本（install.ps1 被擋時才用）
 ├── requirements-win-arm64.txt # Windows on ARM＋NVIDIA 的原生 ARM64＋CUDA 環境套件（含固定的預覽版 torch）
 ├── shims/sklearn-unavailable/ # scikit-learn 被 SAC 擋時的 import 空殼（只給上面那個環境用）
@@ -63,7 +63,7 @@ media-voice-clone/
 | 項目 | 值 |
 |------|-----|
 | 專案目錄 | 雲端硬碟的 `agents/media-voice-clone`（實際絕對路徑每台不同，一律以 cwd 為準） |
-| Python | **本機位置，不在專案裡**，依序找：① media-short-film 的 `%AI_ROOT%\Voice\venv`（`AI_ROOT` 預設 `C:\AI`；PC-YI-SL 有，torch cu130＋voxcpm，實測 RTF 1.5）→ ② 本專案自己的 `~\.local\share\media-voice-clone\.venv`（macOS `~/.local/share/media-voice-clone/.venv/bin/python`）。`install.ps1` 找到能用的 ① 就不另建（`-OwnEnv` 強制建 ②）；`start.bat`、`voice-clone` 技能同一個順序。下文指令裡的 `$py` 就是它，每個新 shell 先設：`$py = @("C:\AI\Voice\venv\Scripts\python.exe", "$HOME\.local\share\media-voice-clone\.venv\Scripts\python.exe" \| ? { Test-Path $_ })[0]`。① 屬於 media-short-film，**不要往裡面裝或升級套件**；它沒有 `sounddevice`，只影響 `record.py` |
+| Python | **本機位置，不在專案裡**，依序找：① 每台電腦各專案共用的語音環境 `%AI_ROOT%\Voice\venv`（`AI_ROOT` 預設 `C:\AI`；PC-YI-SL 有，torch cu130＋voxcpm，實測 RTF 1.5）→ ② 本專案自己的 `~\.local\share\media-voice-clone\.venv`（macOS `~/.local/share/media-voice-clone/.venv/bin/python`）。`install.ps1` 找到能用的 ① 就不另建；① 不存在時，Windows x64＋NVIDIA 由 `voice_env.py` 照共用清單 `requirements_voice_venv.txt` 建 ①（兩個檔都是 media-toolkit 的副本），其他電腦或建不起來才建 ②（`-OwnEnv` 強制建 ②）；`start.bat`、`voice-clone` 技能同一個順序。下文指令裡的 `$py` 就是它，每個新 shell 先設：`$py = @("C:\AI\Voice\venv\Scripts\python.exe", "$HOME\.local\share\media-voice-clone\.venv\Scripts\python.exe" \| ? { Test-Path $_ })[0]`。① 屬於 media-short-film，**不要往裡面裝或升級套件**；它沒有 `sounddevice`，只影響 `record.py` |
 | 模型 | `openbmb/VoxCPM2`（Apache-2.0）。`voice_prep.model_source()` 依序找 `VOXCPM_MODEL` 環境變數 → `%AI_ROOT%\Voice\models\VoxCPM2`（media-short-film 裝的那份，`AI_ROOT` 預設 `C:\AI`）→ 都沒有才下載到 HuggingFace 快取。本機已有一份就不要再讓快取另存 4.7 GB |
 | 裝置 | 三種模式自動切換：NVIDIA CUDA／Apple Silicon MPS／CPU。`clone.py` 與 `dialogue.py` 直接問 torch（見〈裝置偵測〉） |
 | 效能 | 模型載入 ~9.7 秒（每次執行都要重載；開著 `voice_server.py` 就只載一次），尖峰 VRAM 6.46GB。RTF 隨稿長變化：719 字長稿 **1.0**、中等句 1.1~1.3、10 字以內短句 2.5~2.9（固定開銷攤不掉）。**長稿一次念完比拆成多次划算**。Windows on ARM（LT-YI-RS）：原生 ARM64＋RTX Spark GPU **RTF 1.7**、載入約 25 秒；退回 x64 模擬＋CPU 時極慢（**RTF ~42**，5.9 秒語音要 4 分鐘） |
