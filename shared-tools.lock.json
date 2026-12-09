@@ -11,6 +11,11 @@
       "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
       "sha256": "9abc392566bd37cf0ef12fb8e62bc53b9241a6626fb98f9767036939794484aa"
     },
+    "requirements_voice_venv.txt": {
+      "source": "env/requirements_voice_venv.txt",
+      "commit": "9528c172df18b69624a18e88bd362b5d661718bc",
+      "sha256": "302dab51a72ff79ec5e4bc27c6a42af16f5c96ae21b99d0ffe7333f9a6a3c2b3"
+    },
     "shared_check.py": {
       "source": "sync/shared_check.py",
       "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
@@ -25,6 +30,11 @@
       "source": "lexicon/tts_lexicon.py",
       "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
       "sha256": "a96aaec3d2d6b8418a67483969f94e7ab6928ef2aeb986ae69e95e80609ee704"
+    },
+    "voice_env.py": {
+      "source": "env/voice_env.py",
+      "commit": "9528c172df18b69624a18e88bd362b5d661718bc",
+      "sha256": "24ec2e7d8e16f354f99d06460b8ba0d8e291f8de786d565538505afbb7527f3e"
     }
   }
 }

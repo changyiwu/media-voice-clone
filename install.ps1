@@ -21,7 +21,7 @@
 param(
     # 測試退回路徑用：指向一份會失敗的需求檔（例如 sha256 故意寫錯），確認原本的環境會被還原
     [string]$ArmRequirements = (Join-Path $PSScriptRoot 'requirements-win-arm64.txt'),
-    # 這台已有 media-short-film 的 %AI_ROOT%\Voice\venv 時預設直接沿用、不另建；加這個參數就照樣建自己的
+    # 預設用每台電腦共用的語音環境 %AI_ROOT%\Voice\venv（有就沿用，沒有就照共用清單建）；加這個參數就建本專案自己的
     [switch]$OwnEnv
 )
 
@@ -67,9 +67,11 @@ Write-Host '  VoxCPM2 Voice Cloner - Auto Installer' -ForegroundColor Cyan
 Write-Host '============================================' -ForegroundColor Cyan
 Write-Host ''
 
-# --- Step 0: 優先沿用 media-short-film 的環境 ---
-# %AI_ROOT%\Voice\venv（AI_ROOT 預設 C:\AI）已裝好 torch＋voxcpm，模型也在旁邊，不必再建一份。
-# 這份環境屬於 media-short-film，這裡只檢查、不往裡面裝東西（缺 sounddevice 只影響命令列錄音 record.py）
+# --- Step 0: 優先用共用語音環境 ---
+# %AI_ROOT%\Voice\venv（AI_ROOT 預設 C:\AI）是每台電腦各專案共用的一份（torch＋voxcpm，模型也在旁邊），不必再建一份。
+# 已存在時這裡只檢查、不往裡面裝東西（缺 sounddevice 只影響命令列錄音 record.py）；
+# 不存在時交給 voice_env.py 照共用清單 requirements_voice_venv.txt 建完整的一份（只在 Windows x64＋NVIDIA 會建），
+# 建不了（macOS、沒有 NVIDIA、Windows on ARM、沒有 uv）才往下建本專案自己的環境
 $aiRoot = if ($env:AI_ROOT) { $env:AI_ROOT } elseif ($IsWindows) { 'C:\AI' } else { $null }
 if ($aiRoot -and -not $OwnEnv) {
     $sharedVenv = Join-Path $aiRoot 'Voice' 'venv'
@@ -88,6 +90,21 @@ if ($aiRoot -and -not $OwnEnv) {
             exit 0
         }
         Write-Host '  共用環境跑不起來，改建本專案自己的環境。' -ForegroundColor Yellow
+    } elseif ($IsWindows) {
+        $sysPython = Get-Command python -ErrorAction SilentlyContinue
+        if ($sysPython) {
+            Write-Host "沒有共用語音環境，試著照共用清單建在 $sharedVenv ..." -ForegroundColor Yellow
+            & $sysPython.Source (Join-Path $PSScriptRoot 'voice_env.py') --build
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host '  共用語音環境建好了，不另建本專案自己的環境。' -ForegroundColor Green
+                Write-Host ''
+                Write-Host '下一步：' -ForegroundColor Cyan
+                Write-Host "  1. 錄製參考音：& `"$sharedPython`" record_ui.py --open"
+                Write-Host "  2. 生成語音：& `"$sharedPython`" clone.py `"你想說的文字`""
+                exit 0
+            }
+            Write-Host '  共用環境建不起來（原因見上一行），改建本專案自己的環境。' -ForegroundColor Yellow
+        }
     }
 }
 
