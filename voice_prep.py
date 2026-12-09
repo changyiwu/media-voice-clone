@@ -17,7 +17,7 @@ voice_prep.py - VoxCPM2 生成前後的處理，clone.py、dialogue.py、auditio
   lufs(wav, sr)                 整合響度（ITU-R BS.1770，K 加權＋閘門；跟 ffmpeg ebur128 同一套量法）
   hf_ratio(wav, sr)             4 kHz 以上能量佔比：正常人聲 0.01–0.2，VoxCPM2 偶爾生出 0.5 以上的嘶聲版本
   buzz_db(wav, sr)              2.5–9 kHz 窄頻嗡嗡聲檢測（與鄰近 320 Hz 頻段中位數比較；> BUZZ_DB 10.0 可能有持續嗡嗡聲）
-  verify_pronunciation(...)     選用（僅 --verify 呼叫）：本機聽寫（asr_core 三層退路，無 initial_prompt）＋ pypinyin 讀音比對
+  verify_pronunciation(...)     選用（僅 --verify 呼叫）：本機聽寫（asr_core 四層退路，無 initial_prompt）＋ pypinyin 讀音比對
 模型位置：
   model_source()                VoxCPM2 權重的位置，給 VoxCPM.from_pretrained 用（見函式說明）
   detect_device()／load_model() 裝置偵測（cuda → mps → cpu）與模型載入，clone.py、dialogue.py、voice_server.py 共用
@@ -874,7 +874,7 @@ PARTICLES = set('啊呀吧呢嗎吗嘛啦喔哦欸耶嗯哈')
 def _load_whisper(device=None):
     """僅於 --verify 呼叫：用共用核心 asr_core 載入本機聽寫引擎；不能用時回傳 (None, 原因)。
 
-    引擎依序挑 faster-whisper → openai-whisper → Qwen3-ASR（Windows on ARM 走最後一層），ASR_BACKEND 可強制指定；
+    引擎依序挑 faster-whisper → openai-whisper → transformers Whisper → Qwen3-ASR（Windows on ARM 走後兩層；transformers Whisper 要本機已有權重），ASR_BACKEND 可強制指定；
     GPU 載入或轉錄失敗時核心會自己退 CPU。
     faster-whisper 只用本機已有的模型；本機沒有時不會默默下載（large-v3 約 3 GB），要設 WHISPER_ALLOW_DOWNLOAD=1 才下載。
     """
