@@ -42,7 +42,7 @@ media-voice-clone/
 ├── start.bat                 # 雙擊啟動錄音 UI
 ├── install.bat / install.ps1 # 自動偵測 GPU + 安裝依賴（共用語音環境 %AI_ROOT%\Voice\venv 有就沿用；沒有時 Windows x64＋NVIDIA 由 voice_env.py 照共用清單建在那裡，其他電腦才建 ~/.local/share/media-voice-clone/.venv）
 ├── sac-pins.txt              # Smart App Control 放行的套件版本（install.ps1 被擋時才用）
-├── requirements-win-arm64.txt # Windows on ARM＋NVIDIA 的原生 ARM64＋CUDA 環境套件（含固定的預覽版 torch）
+├── requirements_voice_arm64.txt # Windows on ARM＋NVIDIA 的原生 ARM64＋CUDA 環境套件（含固定的預覽版 torch）；media-toolkit 的副本，不要就地改
 ├── shims/sklearn-unavailable/ # scikit-learn 被 SAC 擋時的 import 空殼（只給上面那個環境用）
 ├── texts/sample_text.txt     # 錄音時朗讀的文字
 ├── skills/voice-clone/      # 全域技能原始檔（不進版控，見下方「全域技能」）
@@ -191,7 +191,7 @@ media-voice-clone/
 
 2026-10-28 LT-YI-RS 實測：**RTF 1.7**（暖機後；第一句 2.9；2026-11-09 換 20261107 nightly 前後同一句各三個候選：舊 1.9／1.5／1.5、新 1.9／1.6／1.5，沒有差別），比 x64 CPU 環境（RTF ~45）快約 27 倍，接近 RTX 5060 Ti。`install.ps1` 的做法：
 
-- **原生 ARM64、Python 3.13**（NVIDIA 只出 cp313）。套件全在 `requirements-win-arm64.txt`，voxcpm 另外 `--no-deps` 裝
+- **原生 ARM64、Python 3.13**（NVIDIA 只出 cp313）。套件全在 `requirements_voice_arm64.txt`，voxcpm 另外 `--no-deps` 裝
 - **torch／torchaudio 固定在 [NVIDIA/pytorch-windows-ci releases](https://github.com/NVIDIA/pytorch-windows-ci/releases) 的一批 `woa-nightly-*`**（現為 `2.16.0.dev20261107+cu134`），需求檔裡是直接 URL＋`#sha256=`，由 uv 驗證。nightly 每天一批、torch 與 torchaudio 同批建置；換版本時兩行一起換、sha256 取 release 頁的 digest，換完要重跑生成驗證。**不要用 `pypi.nvidia.com/nvtorch_oot_nightly`**：同樣的檔只給 62 KB/s，torchaudio 也跟 torch 不同批
 - 只裝生成路徑用得到的套件：pyarrow、tiktoken、cryptography、funasr、modelscope 只有訓練／ASR／降噪才用（而且沒有 win_arm64 wheel）；wetext 只有 `normalize=True` 才用
 - 幾個非最新的固定版本，理由都寫在需求檔：librosa **0.9.2**（最後一版不需要 soxr，soxr 沒有任何 win_arm64 wheel）＋`setuptools<81`（給它 `pkg_resources`）。numba **0.68.1**、scipy **1.18.1** 是關 SAC 後實測的版本；開著 SAC 的機器要改回放行的 numba **0.68.0rc1**、scipy **1.16.3**
@@ -239,7 +239,8 @@ media-voice-clone/
 
 - **`skills/` 不進版控**。`voice-clone` 的原始檔在 `skills/voice-clone/`，含本機絕對路徑與個人聲音名稱，而 repo 是公開的，所以已 gitignore。**跨電腦只靠 GDrive 同步**（跟 `handoff.md` 同一套做法）——換電腦前確認雲端同步跑完。`voices/`、`output/` 同樣不進版控
 - **不要在專案裡建 `.venv`**。專案在雲端硬碟同步範圍內，venv 寫死 base Python 的絕對路徑，換電腦或 uv 搬動 Python 就壞（2026-10-28 LT-YI-RS 的 `.venv` 指向已不存在的 `AppData\Roaming\uv\python\...`）。環境一律在本機共用位置，`install.ps1` 會順手刪掉專案裡的舊 `.venv`
-- **改 `requirements-win-arm64.txt` 的版本前，先用另一個 venv 驗證生成**：`install.ps1` 就地更新後若驗證失敗，會刪掉 GPU 環境再退回 x64，沒有備份
+- **`requirements_voice_arm64.txt` 是 media-toolkit 的副本**（2026-12-10 起；正本 `env/requirements_voice_arm64.txt`，`voice_env.py` 也用它在 `%AI_ROOT%\Voice\venv` 建共用環境）：要換 torch 批次到正本改再同步。沒有共用環境時 `install.ps1` 先叫 `voice_env.py --build` 建共用的那份（這條還沒在筆電實建過），建不了才照下面的做法建本專案自己的
+- **改 `requirements_voice_arm64.txt` 的版本前，先用另一個 venv 驗證生成**：`install.ps1` 就地更新後若驗證失敗，會刪掉 GPU 環境再退回 x64，沒有備份
 - **不要開 `optimize=True`**。本機沒有 triton／`cl.exe`，`torch.compile` 會被 `try/except` 靜默降級（只印 `Warning: torch.compile disabled - triton is not installed`），速度零改善卻多花 3.3 秒載入
 - **模型載入偶爾變 60～90 秒是正常的**：HuggingFace 快取在重新驗證（Windows 無 symlink），不是壞掉，等它跑完即可。正常約 9.7 秒
 - **全域技能不能用相對路徑**：venv 直譯器的相對路徑在非專案目錄會 `CommandNotFoundException`，一律用絕對路徑（兩平台的檔名不同，先偵測再組）

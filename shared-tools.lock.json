@@ -11,6 +11,11 @@
       "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
       "sha256": "9abc392566bd37cf0ef12fb8e62bc53b9241a6626fb98f9767036939794484aa"
     },
+    "requirements_voice_arm64.txt": {
+      "source": "env/requirements_voice_arm64.txt",
+      "commit": "47eab48b6e267e2aa83d5ddd6dd190aa38264f0d",
+      "sha256": "e78b8d2c7d5da5de7c849790e67285966a16441ade2bbaa7fe377fc98c0b4ff3"
+    },
     "requirements_voice_lite.txt": {
       "source": "env/requirements_voice_lite.txt",
       "commit": "a08d1c13f35620fa8eedc0063d7df253c636deec",
@@ -38,8 +43,8 @@
     },
     "voice_env.py": {
       "source": "env/voice_env.py",
-      "commit": "d19bd2ed9455d3a93a4773d88fe7d7080f67849e",
-      "sha256": "5112138d443b9375f5dafd7c2c176e1e89ed4f47f0fbfe8759e797487664c038"
+      "commit": "47eab48b6e267e2aa83d5ddd6dd190aa38264f0d",
+      "sha256": "dbd8971f9be8621ddcb4b46ff25cb68ccb7e479bb3d645d3f7a72e1142caa02a"
     }
   }
 }

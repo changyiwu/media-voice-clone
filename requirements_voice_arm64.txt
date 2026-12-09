@@ -1,6 +1,7 @@
-# Windows on ARM＋NVIDIA GPU（RTX Spark）的原生 ARM64 環境，Python 3.13。install.ps1 用它裝，voxcpm 另外 --no-deps 裝。
-# 只列生成路徑用得到的：voxcpm 宣告的 pyarrow／tiktoken／cryptography／funasr／modelscope 只有訓練、ASR、降噪才用，
-# 而且沒有 win_arm64 wheel；wetext 只有 normalize=True 才用。2026-10-28 LT-YI-RS 實測。
+# 共用語音環境的 Windows on ARM＋NVIDIA GPU（RTX Spark）版：原生 ARM64、Python 3.13。voice_env.py 用這份建，voxcpm 另外 --no-deps 裝。
+# 跟完整版（requirements_voice_venv.txt）的差別：沒有 faster-whisper（ctranslate2 沒有 win_arm64 版，聽寫改走 transformers）、
+# 沒有 audio-separator、stable-ts。voxcpm 宣告的 pyarrow／tiktoken／cryptography／funasr／modelscope 只有訓練、ASR、降噪才用，
+# 而且沒有 win_arm64 wheel；wetext 只有 normalize=True 才用。2026-10-28 起在 RTX Spark 筆電實測。
 
 # NVIDIA 的 Windows on ARM nightly（https://github.com/NVIDIA/pytorch-windows-ci/releases），只有 cp313。
 # 固定實測過的這一批，torch 與 torchaudio 要同一天；換版本時兩行一起換，sha256 取自 release 頁的 digest。
@@ -31,3 +32,9 @@ soundfile
 sounddevice
 resampy
 opencc-python-reimplemented
+
+# 各專案的讀音、挑音、聽寫工具另外要的（純 Python 或有 win_arm64 版）
+pypinyin
+edge-tts
+accelerate
+matplotlib
