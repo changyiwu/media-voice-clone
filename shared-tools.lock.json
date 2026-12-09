@@ -1,0 +1,25 @@
+{
+  "source_repo": "media-toolkit",
+  "files": {
+    "moe_offline.py": {
+      "source": "lexicon/moe_offline.py",
+      "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
+      "sha256": "9abc392566bd37cf0ef12fb8e62bc53b9241a6626fb98f9767036939794484aa"
+    },
+    "shared_check.py": {
+      "source": "sync/shared_check.py",
+      "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
+      "sha256": "bc912f7fb3e363b4a66f6558b793abaab321a129c766994b872d282eb34c4c03"
+    },
+    "tts-lexicon.md": {
+      "source": "lexicon/tts-lexicon.md",
+      "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
+      "sha256": "c02bb30bebfd082a17ed6a1f7448cde23ab1df695a532fe97a12745532ecbaec"
+    },
+    "tts_lexicon.py": {
+      "source": "lexicon/tts_lexicon.py",
+      "commit": "667226f00e2e127cd154e9745e2fbf2abbafbd2e",
+      "sha256": "a96aaec3d2d6b8418a67483969f94e7ab6928ef2aeb986ae69e95e80609ee704"
+    }
+  }
+}
