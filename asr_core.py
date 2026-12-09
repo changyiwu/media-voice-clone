@@ -354,8 +354,11 @@ def group_words(words, gap=1.0, max_len=30.0):
 
 
 class _HFWhisper:
-    """transformers 跑 Whisper，包成 faster-whisper 介面：30 秒一塊、吃 initial_prompt；word_timestamps=True 時用交叉注意力
-    逐字對時，再依句末標點與停頓分段。輸出可能夾簡體，呼叫端自行轉換。vad_*、beam_size 等 faster-whisper 參數忽略。"""
+    """transformers 跑 Whisper，包成 faster-whisper 介面：30 秒一塊、吃 initial_prompt。輸出可能夾簡體，呼叫端自行轉換；
+    vad_*、beam_size 等 faster-whisper 參數忽略。
+
+    word_timestamps=True：文字照樣用 Whisper 分段聽（保留提示詞），逐字時間交給 Qwen3-ForcedAligner 對齊（與 Qwen 層同一套）。
+    沒有對齊器權重時才退回 transformers 的逐字模式——它靠空白斷詞，中文一個「字」常是一整句，時間很粗，會印警告。"""
     backend = "hf"
 
     def __init__(self, model, device, local_files_only=False, batch_size=8):
@@ -370,22 +373,38 @@ class _HFWhisper:
         self.pipe = pipeline("automatic-speech-recognition", model=m.to(self.device), tokenizer=self.proc.tokenizer,
                              feature_extractor=self.proc.feature_extractor, device=self.device, dtype=dtype)
         self.batch_size = batch_size
+        self._align = None
+
+    def _run(self, x, gen, timestamps):
+        r = self.pipe({"raw": x, "sampling_rate": 16000}, chunk_length_s=30, batch_size=self.batch_size,
+                      return_timestamps=timestamps, generate_kwargs=gen)
+        return r.get("chunks", [])
 
     def transcribe(self, audio, language=None, initial_prompt=None, word_timestamps=False, **_ignored):
         x = _decode_16k(audio)
+        info = SimpleNamespace(language=language, language_probability=None, duration=len(x) / 16000)
         gen = {"task": "transcribe"}
         if language:
             gen["language"] = language
+        if word_timestamps and not qwen_ready(need_aligner=True)[0]:
+            print("[asr] 沒有 Qwen3-ForcedAligner，transformers Whisper 改用自己的逐字模式（中文時間很粗、不吃提示詞）",
+                  file=sys.stderr, flush=True)
+            return group_words(hf_chunks(self._run(x, gen, "word"))), info
         if initial_prompt:
             gen["prompt_ids"] = self._torch.tensor(self.proc.get_prompt_ids(initial_prompt)).to(self.device)
-        r = self.pipe({"raw": x, "sampling_rate": 16000}, chunk_length_s=30, batch_size=self.batch_size,
-                      return_timestamps="word" if word_timestamps else True, generate_kwargs=gen)
-        rows = hf_chunks(r.get("chunks", []), None if word_timestamps else initial_prompt)
+        segs = [SimpleNamespace(start=s, end=e, text=t, words=[])
+                for s, e, t in hf_chunks(self._run(x, gen, True), initial_prompt)]
         if word_timestamps:
-            segs = group_words(rows)
-        else:
-            segs = [SimpleNamespace(start=s, end=e, text=t, words=[]) for s, e, t in rows]
-        return segs, SimpleNamespace(language=language, language_probability=None, duration=len(x) / 16000)
+            if self._align is None:
+                self._align = load_song_aligner(self.device, snap=False)
+            for seg in segs:
+                part = x[int(seg.start * 16000):int(seg.end * 16000)]
+                if len(part) == 0:
+                    continue
+                ws = [w for row in self._align(part, 16000, [seg.text]) for w in row["words"]]
+                clamp = lambda t, s=seg: min(max(s.start + t, s.start), s.end)  # noqa: E731  對齊器 80 ms 格線可能超出段尾
+                seg.words = [SimpleNamespace(word=w["w"], start=clamp(w["s"]), end=clamp(w["e"])) for w in ws]
+        return segs, info
 
 
 class _QwenASR:
