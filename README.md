@@ -213,7 +213,7 @@ media-voice-clone/
 > 本專案只支援 NVIDIA CUDA 與 CPU。Intel Arc（XPU）支援已於 2026-08-08 移除。
 >
 > Windows on ARM＋NVIDIA GPU：`install.ps1` 建原生 ARM64 環境，裝 NVIDIA 的 Windows on ARM 預覽版 PyTorch
-> （[NVIDIA/pytorch-windows-ci](https://github.com/NVIDIA/pytorch-windows-ci/releases)，固定在 `requirements-win-arm64.txt` 的那一版），
+> （[NVIDIA/pytorch-windows-ci](https://github.com/NVIDIA/pytorch-windows-ci/releases)，固定在 `requirements_voice_arm64.txt` 的那一版），
 > 只裝生成用得到的套件。失敗會自動退回 x64 CPU 環境（Prism 模擬，用不到 GPU），原本的環境會先保留、失敗時還原。
 
 > RTF = 生成 N 秒語音所需的時間倍率，越低越快。

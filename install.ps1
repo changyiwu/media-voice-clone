@@ -13,14 +13,14 @@
 #   Apple Silicon      → pip install torch（PyPI 預設 wheel 已含 MPS，不可加 --index-url）
 #   無獨顯 (CPU)       → pip install torch --index-url .../cpu
 #   Windows on ARM     → 有 NVIDIA GPU（RTX Spark）：先建原生 ARM64＋CUDA（Python 3.13，NVIDIA 的預覽版
-#     ＋NVIDIA GPU       PyTorch，套件見 requirements-win-arm64.txt）。失敗就退回 x64 CPU，原本的環境會先改名
+#     ＋NVIDIA GPU       PyTorch，套件見 requirements_voice_arm64.txt）。失敗就退回 x64 CPU，原本的環境會先改名
 #                        保留、失敗時還原。模擬中的 x64 載不到 ARM64 的 NVIDIA 驅動，所以 GPU 只有原生這條路
 #   Windows on ARM     → 先試原生 ARM64 CPU，不行就改建 x64（Prism 模擬）。2026-10-28 實測原生 CPU 仍不行：
 #     沒有 NVIDIA GPU    torchaudio 官方沒有 win_arm64 wheel
 
 param(
     # 測試退回路徑用：指向一份會失敗的需求檔（例如 sha256 故意寫錯），確認原本的環境會被還原
-    [string]$ArmRequirements = (Join-Path $PSScriptRoot 'requirements-win-arm64.txt'),
+    [string]$ArmRequirements = (Join-Path $PSScriptRoot 'requirements_voice_arm64.txt'),
     # 預設用每台電腦共用的語音環境 %AI_ROOT%\Voice\venv（有就沿用，沒有就照共用清單建）；加這個參數就建本專案自己的
     [switch]$OwnEnv
 )
@@ -70,8 +70,9 @@ Write-Host ''
 # --- Step 0: 優先用共用語音環境 ---
 # %AI_ROOT%\Voice\venv（AI_ROOT 預設 C:\AI）是每台電腦各專案共用的一份（torch＋voxcpm，模型也在旁邊），不必再建一份。
 # 已存在時這裡只檢查、不往裡面裝東西（缺 sounddevice 只影響命令列錄音 record.py）；
-# 不存在時交給 voice_env.py 照共用清單 requirements_voice_venv.txt 建完整的一份（只在 Windows x64＋NVIDIA 會建），
-# 建不了（macOS、沒有 NVIDIA、Windows on ARM、沒有 uv）才往下建本專案自己的環境
+# 不存在時交給 voice_env.py 照共用清單建在那裡（有 NVIDIA 顯示卡的 Windows 才會建：x64 用 requirements_voice_venv.txt，
+# Windows on ARM 用 requirements_voice_arm64.txt 建原生 ARM64 的一份），
+# 建不了（macOS、沒有 NVIDIA、沒有 uv、Smart App Control 擋下套件）才往下建本專案自己的環境
 $aiRoot = if ($env:AI_ROOT) { $env:AI_ROOT } elseif ($IsWindows) { 'C:\AI' } else { $null }
 if ($aiRoot -and -not $OwnEnv) {
     $sharedVenv = Join-Path $aiRoot 'Voice' 'venv'
@@ -249,7 +250,7 @@ function Install-Env {
 }
 
 function Install-ArmGpuEnv {
-    # Windows on ARM＋NVIDIA：原生 ARM64、Python 3.13（NVIDIA 只出 cp313），套件見 requirements-win-arm64.txt。
+    # Windows on ARM＋NVIDIA：原生 ARM64、Python 3.13（NVIDIA 只出 cp313），套件見 requirements_voice_arm64.txt。
     # 成功回 $null，失敗回原因
     if (-not (Test-Path -LiteralPath $venvPython)) {
         uv venv --python-preference only-managed --python 'cpython-3.13-windows-aarch64-none' $venvDir
