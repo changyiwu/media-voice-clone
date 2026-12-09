@@ -13,7 +13,7 @@
 | media-video-specs | 根目錄 | 02／03 範本的 `generate_narration.py`（Edge-TTS／Kokoro 旁白） |
 | media-short-film | 根目錄 | `tools/tts_lexicon.py`：VoxCPM2 台詞、edge-tts 答案卷、挑音聽寫比對 |
 | media-voice-clone | 根目錄 | `tts_lexicon.py`：`clone.py`、`dialogue.py`（VoxCPM2 克隆） |
-| agent-speak | `speak/` | speak 技能（Edge-TTS 語音回覆；裝成全域技能時跟著複製） |
+| agent-speak | `skills/speak/` | speak 技能（Edge-TTS 語音回覆；裝成全域技能時跟著複製） |
 | media-math-rap | 根目錄 | `scripts/tts_lexicon.py`：`mrv.py lyrics` 產生送唱版歌詞（ACE-Step、Suno 等歌曲模型唱、強制對齊用） |
 | media-music-video | 根目錄 | `tools/mv/tts_lexicon.py`：`suno_prep.py` 產生送唱版歌詞（Suno／Music 3 等歌曲模型唱、強制對齊用） |
 
