@@ -3,8 +3,8 @@
   "files": {
     "asr_core.py": {
       "source": "asr/asr_core.py",
-      "commit": "2d9bf72d52ec1c536661421d0d7b55af6671d3ae",
-      "sha256": "f6ea6ea6487d032cdd05196c4e55f29029fd5559a6f2a45937b6a578e6d67743"
+      "commit": "a9c6767c9761f9e83d918bcb582dd3d7166913c8",
+      "sha256": "11a89c9c1ed3a2be1f925a549f90ad151016c988fa541849d2c8f257e9cff123"
     },
     "moe_offline.py": {
       "source": "lexicon/moe_offline.py",
