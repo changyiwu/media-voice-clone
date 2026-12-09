@@ -1,3 +1,4 @@
+# 副本：正本在 media-toolkit 的 lexicon/moe_offline.py，請改正本後執行 sync，不要在這裡改。
 """教育部國語辭典離線查詢。XLSX 轉檔與索引格式沿用 media-math-rap（MIT）。"""
 import argparse
 import re
