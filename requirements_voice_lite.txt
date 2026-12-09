@@ -1,0 +1,13 @@
+# 輕量語音環境（只有 CPU 聽寫與讀音工具）：沒有 NVIDIA 顯示卡的電腦由 voice_env.py 用這份建。
+# 版本跟 requirements_voice_venv.txt 一致（av 例外：18.1.0 已被撤回，用 18.1.1）；其餘相依套件由 uv 自己解。
+# av、ctranslate2 等要鎖：不鎖會裝到最新版，av 19 跟 faster-whisper 1.2.1 不相容（讀音檔時 TypeError，2026-12-10 實測）。
+av==18.1.1
+ctranslate2==4.8.2
+faster-whisper==1.2.1
+huggingface_hub==1.32.0
+numpy==2.5.2
+onnxruntime==1.30.0
+opencc-python-reimplemented==0.1.7
+pypinyin==0.55.0
+soundfile==0.14.0
+tokenizers==0.23.2
