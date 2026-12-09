@@ -47,6 +47,21 @@
 | 長出 | 掌出 | 長讀 zhǎng，上游 Ming-3.0-TTS 念成 cháng（上游 pron_guard 規則，2026-11，尚未人耳確認）。「比……長出一截」讀 cháng，遇到再加更長的條目蓋過 |
 | 背誦 | 備誦 | 背讀 bèi，上游 Ming-3.0-TTS 念成 bēi（上游 pron_guard 規則，2026-11，尚未人耳確認） |
 | 背熟 | 備熟 | 同「背誦」（上游 pron_guard 規則，尚未人耳確認）。「背了」「背起來」也可能是 bēi（背書包），不整個換 |
+| 槓桿 | 槓敢 | 桿讀 gǎn（3 聲），上游 TTS 念錯（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 傍晚 | 棒晚 | 傍讀 bàng（4 聲），上游 TTS 念成「旁晚」（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 凸出 | 圖出 | 凸在台灣讀 tú（2 聲，教育部辭典），上游 TTS 念成高平的 tū（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 凸起 | 圖起 | 同「凸出」（上游 pron_guard 規則，尚未人耳確認） |
+| 凸向 | 圖向 | 同「凸出」（上游 pron_guard 規則，尚未人耳確認） |
+| 松柏 | 松博 | 柏在台灣讀 bó（2 聲），上游 Ming-3.0-TTS 念成 bǎi，Suno 唱歌也踩過（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 柏樹 | 博樹 | 同「松柏」（上游 pron_guard 規則，尚未人耳確認） |
+| 柏油 | 博油 | 同「松柏」（上游 pron_guard 規則，尚未人耳確認） |
+| 穿幫 | 穿邦 | 幫讀 bāng，上游 TTS 念成 bān（鼻音不對）（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 門閂 | 門栓 | 閂讀 shuān（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 裁併 | 裁並 | 併讀 bìng（4 聲），上游 H3 念成 pìn（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 採購 | 採夠 | 購讀 gòu（4 聲）（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 朝聞道 | 招聞道 | 《論語》「朝聞道，夕死可矣」的朝讀 zhāo（1 聲），怕念成 cháo（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 暴虎馮河 | 暴虎平河 | 馮讀 píng（2 聲）（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
+| 道之以 | 導之以 | 《論語・為政》「道之以政」「道之以德」的道通「導」，讀 dǎo（3 聲）（上游 shanshiba-workflow 的 pron_guard 規則（上游 87a8e1f，2026-12），尚未人耳確認） |
 | 括號 | 瓜號 | 括讀 guā（ㄍㄨㄚ，教育部辭典），歌曲模型多照大陸音唱成 kuò（media-math-rap〈十字交乘法〉Suno v6 G-funk 4 版，2026-11，使用者聽出；修正後待人耳確認） |
 | 係數 | 系數 | 係讀 xì（ㄒㄧˋ），歌曲模型會唱成 jì（ㄐㄧˋ，「係鞋帶」的音）（media-math-rap〈配方法〉Suno v6 男聲 trap 4 版全錯，2026-11，使用者聽出；修正後待人耳確認） |
 | 倒數倍 | 導數倍 | 倒數的「倒」在台灣數學讀 dǎo（導），ElevenLabs 念成 dào（media-video-specs〈2-3-2-正比與反比〉第 5 幕，2026-11，已人耳確認） |

@@ -18,8 +18,8 @@
     },
     "tts-lexicon.md": {
       "source": "lexicon/tts-lexicon.md",
-      "commit": "27fa2e796ad9ca5fd5f25fffbf2611971bd4ccf1",
-      "sha256": "6e9077a6d2ca0e6bafb3ab48c6bdd62261cf2cb6820439927f63dd86791d45fb"
+      "commit": "ed5518c5b51f5fd599af50fc4d87f559d2acaed6",
+      "sha256": "5f83ab9b107b6bc8dc2570522aa963d5bdf5dd194639438edfee39b727535ffa"
     },
     "tts_lexicon.py": {
       "source": "lexicon/tts_lexicon.py",
