@@ -38,8 +38,8 @@
     },
     "voice_env.py": {
       "source": "env/voice_env.py",
-      "commit": "a08d1c13f35620fa8eedc0063d7df253c636deec",
-      "sha256": "2cc3a8b0ffc42841a4b9f45d9e429dd279b26c9f084e75bb65a04bd54aaad64c"
+      "commit": "d19bd2ed9455d3a93a4773d88fe7d7080f67849e",
+      "sha256": "5112138d443b9375f5dafd7c2c176e1e89ed4f47f0fbfe8759e797487664c038"
     }
   }
 }

@@ -244,7 +244,9 @@ def can_build() -> tuple[bool, str]:
         return False, f"完整版的套件清單是照 Windows x64＋NVIDIA（CUDA）鎖的，這個系統不自動建。{_own_env_hint()}"
     if is_windows_arm():
         return False, ("Windows on ARM 不自動建：清單裡的 CUDA 版 PyTorch、ctranslate2 等沒有對應的 ARM64 套件。"
-                       "有 NVIDIA 顯示卡時要用 NVIDIA 提供的 ARM64 版 PyTorch（https://pypi.nvidia.com/nvtorch_oot_nightly ，Python 3.13）自己裝。"
+                       "有 NVIDIA 顯示卡（例如 RTX Spark）時可以裝原生 ARM64＋CUDA 的環境：Python 3.13 ARM64，torch 與 torchaudio 用 NVIDIA 的 "
+                       "Windows on ARM 版（https://github.com/NVIDIA/pytorch-windows-ci/releases ，兩個要同一批；"
+                       "pypi.nvidia.com 上同樣的檔下載很慢），voxcpm 加 --no-deps 裝。"
                        + _own_env_hint())
     if not has_nvidia():
         return False, f"找不到 NVIDIA 顯示卡（nvidia-smi），完整版的 PyTorch 是 CUDA 版，不自動建。{_own_env_hint()}"
