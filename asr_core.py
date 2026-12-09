@@ -1,22 +1,25 @@
 # 副本：正本在 media-toolkit 的 asr/asr_core.py，請改正本後執行 sync，不要在這裡改。
-"""本機聽寫（ASR）共用核心：faster-whisper → openai-whisper → Qwen3-ASR 三層退路。
+"""本機聽寫（ASR）共用核心：faster-whisper → openai-whisper → transformers Whisper → Qwen3-ASR 四層退路。
 
 合併自 media-short-film 的 tools/stt.py（三層退路、Qwen 逐字對齊、Linux 預載 CUDA 函式庫）、
 media-voice-clone 的 voice_prep.py 與 media-video-specs 的 tools/*_narration.py（GPU 轉不動時退回 CPU），
 以及 media-youtube-publish 的 audio-to-srt（Qwen 權重路徑可用環境變數覆寫、套件與權重檢查）。
 
-為什麼要三層：faster-whisper 的核心 ctranslate2 沒有 Windows ARM64 版；openai-whisper 依賴的 tiktoken 在 ARM64
-也要自己編 Rust。兩者都裝不起來時改用 Qwen3-ASR（transformers，權重放 %AI_ROOT%\\Voice\\models\\）。
+為什麼要四層：faster-whisper 的核心 ctranslate2 沒有 Windows ARM64 版；openai-whisper 依賴的 tiktoken 在 ARM64
+也要自己編 Rust。兩者都裝不起來時先用 transformers 跑同一個 Whisper（仍吃 initial_prompt，專有名詞較準），
+再不行才用 Qwen3-ASR（transformers，權重放 %AI_ROOT%\\Voice\\models\\；不吃提示詞）。
+transformers Whisper 層在 auto 模式只用「已在本機 Hugging Face 快取」的權重，沒有就跳到 Qwen，不會自己下載；
+要用它先跑一次 ASR_BACKEND=hf（會下載到 Hugging Face 預設快取，例如 large-v3-turbo 約 1.6 GB）。
 
 主要介面：
   load_asr(model, device="auto", ...)   回傳有 faster-whisper 介面的物件：transcribe() -> (segments, info)，另有 .backend
   try_load_asr(...)                     同上，但載不起來時回傳 (None, 原因)，給「聽寫是選用功能」的呼叫端
-  backend_status() / available_backends()   檢查三層各自能不能用（給環境檢查腳本）
+  backend_status() / available_backends()   檢查四層各自的套件能不能用（給環境檢查腳本；不檢查 hf 層權重）
   load_song_asr() / load_song_aligner() Qwen3-ASR 聽寫與 Qwen3-ForcedAligner 對齊（歌曲、饒舌用）
   add_cuda_dll_dirs() / model_cache() / qwen_model_paths()
 
 環境變數：
-  ASR_BACKEND=faster|openai|qwen   強制只用某一層（預設 auto，依序嘗試）
+  ASR_BACKEND=faster|openai|hf|qwen   強制只用某一層（預設 auto，依序嘗試；hf = transformers Whisper）
   AI_ROOT                          模型根目錄（預設 Windows 是 C:\\AI，其他系統是 ~/AI）
   QWEN_ASR_MODEL / QWEN_ALIGNER_MODEL   Qwen 權重資料夾（預設 %AI_ROOT%\\Voice\\models\\Qwen3-*-hf）
 
@@ -27,11 +30,20 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-BACKENDS = ("faster", "openai", "qwen")
+BACKENDS = ("faster", "openai", "hf", "qwen")
+# hf 層：faster-whisper 的模型名稱 → Hugging Face 上的 transformers 版（名稱含 / 時原樣使用）
+HF_MODELS = {
+    "large-v3": "openai/whisper-large-v3",
+    "large-v3-turbo": "openai/whisper-large-v3-turbo",
+    "turbo": "openai/whisper-large-v3-turbo",
+    "large-v2": "openai/whisper-large-v2",
+}
+HF_SENT_END = "。！？!?"
 QWEN_CHUNK = 30.0   # Qwen 層超過 60 秒的音檔才切段，每段不超過這個秒數（沿用 stt.py 的切法）
 _DLL_DONE = False
 
@@ -152,10 +164,11 @@ def qwen_ready(need_aligner: bool = False) -> tuple[bool, str]:
 
 
 def backend_status() -> dict[str, tuple[bool, str]]:
-    """三層各自能不能用：{"faster": (True, ""), "openai": (False, "未安裝 openai-whisper"), ...}。只檢查、不載模型。"""
+    """四層各自能不能用：{"faster": (True, ""), "openai": (False, "未安裝 openai-whisper"), ...}。只檢查套件、不載模型。"""
     return {
         "faster": (True, "") if _has("faster_whisper") else (False, "未安裝 faster-whisper"),
         "openai": (True, "") if _has("whisper") else (False, "未安裝 openai-whisper"),
+        "hf": (True, "") if _has("torch") and _has("transformers") else (False, "未安裝 torch 或 transformers"),
         "qwen": qwen_ready(),
     }
 
@@ -183,7 +196,7 @@ def _devices(device: str) -> list[str]:
     return [device]
 
 
-# ---------- 三層後端（都包成 faster-whisper 介面） ----------
+# ---------- 四層後端（都包成 faster-whisper 介面） ----------
 
 class _FasterWhisper:
     """faster-whisper；device="auto" 時 GPU 在轉錄當下才失敗（cuBLAS 用到才載入）就換 CPU 重轉，之後都用 CPU。
@@ -279,6 +292,102 @@ def _read_mono(audio):
     return (x.mean(axis=1) if x.ndim > 1 else x), sr
 
 
+def hf_model_id(model: str) -> str:
+    """faster-whisper 的模型名稱 → Hugging Face 的 transformers Whisper（"large-v3-turbo" → "openai/whisper-large-v3-turbo"）。"""
+    if "/" in model:
+        return model
+    return HF_MODELS.get(model, f"openai/whisper-{model}")
+
+
+def _decode_16k(audio):
+    """路徑或陣列 → 16 kHz 單聲道 float32。路徑先用 ffmpeg 解（m4a 也行），沒有 ffmpeg 再用 soundfile／librosa。"""
+    import numpy as np
+    if not isinstance(audio, (str, Path)):
+        return np.asarray(audio, dtype="float32")
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(audio), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+            check=True, capture_output=True,
+        ).stdout
+        return np.frombuffer(raw, dtype=np.float32).copy()
+    except (OSError, subprocess.CalledProcessError):
+        x, sr = _read_mono(audio)
+        if sr != 16000:
+            import librosa
+            x = librosa.resample(x, orig_sr=sr, target_sr=16000)
+        return np.asarray(x, dtype="float32")
+
+
+def hf_chunks(chunks, prompt=None):
+    """transformers pipeline 的 chunks → [(start, end, text)]：補空的時間戳、去掉空字串與被原樣吐回的提示詞。"""
+    out, last = [], 0.0
+    head = (prompt or "").strip()[:10]
+    for ch in chunks:
+        start, end = ch.get("timestamp") or (None, None)
+        start = last if start is None else start
+        end = start if end is None or end < start else end
+        text = ch.get("text", "").strip()
+        if not text or (head and text.startswith(head)):
+            continue
+        out.append((start, end, text))
+        last = end
+    return out
+
+
+def group_words(words, gap=1.0, max_len=30.0):
+    """逐字時間 [(start, end, 字)] 依句末標點、超過 gap 秒的停頓或 max_len 秒分段 → faster-whisper 介面的 segments。"""
+    segs, cur = [], []
+
+    def flush():
+        if cur:
+            segs.append(SimpleNamespace(start=cur[0][0], end=cur[-1][1], text="".join(w for _, _, w in cur).strip(),
+                                        words=[SimpleNamespace(word=w, start=s, end=e) for s, e, w in cur]))
+            cur.clear()
+    for s, e, w in words:
+        if cur and (s - cur[-1][1] > gap or e - cur[0][0] > max_len):
+            flush()
+        cur.append((s, e, w))
+        if w.strip() and w.strip()[-1] in HF_SENT_END:
+            flush()
+    flush()
+    return segs
+
+
+class _HFWhisper:
+    """transformers 跑 Whisper，包成 faster-whisper 介面：30 秒一塊、吃 initial_prompt；word_timestamps=True 時用交叉注意力
+    逐字對時，再依句末標點與停頓分段。輸出可能夾簡體，呼叫端自行轉換。vad_*、beam_size 等 faster-whisper 參數忽略。"""
+    backend = "hf"
+
+    def __init__(self, model, device, local_files_only=False, batch_size=8):
+        import torch
+        from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
+        self._torch = torch
+        self.device = "cuda" if device == "auto" and cuda_available() else ("cpu" if device == "auto" else device)
+        dtype = torch.float16 if str(self.device).startswith("cuda") else torch.float32
+        self.model_id = hf_model_id(model)
+        m = AutoModelForSpeechSeq2Seq.from_pretrained(self.model_id, dtype=dtype, local_files_only=local_files_only)
+        self.proc = AutoProcessor.from_pretrained(self.model_id, local_files_only=local_files_only)
+        self.pipe = pipeline("automatic-speech-recognition", model=m.to(self.device), tokenizer=self.proc.tokenizer,
+                             feature_extractor=self.proc.feature_extractor, device=self.device, dtype=dtype)
+        self.batch_size = batch_size
+
+    def transcribe(self, audio, language=None, initial_prompt=None, word_timestamps=False, **_ignored):
+        x = _decode_16k(audio)
+        gen = {"task": "transcribe"}
+        if language:
+            gen["language"] = language
+        if initial_prompt:
+            gen["prompt_ids"] = self._torch.tensor(self.proc.get_prompt_ids(initial_prompt)).to(self.device)
+        r = self.pipe({"raw": x, "sampling_rate": 16000}, chunk_length_s=30, batch_size=self.batch_size,
+                      return_timestamps="word" if word_timestamps else True, generate_kwargs=gen)
+        rows = hf_chunks(r.get("chunks", []), None if word_timestamps else initial_prompt)
+        if word_timestamps:
+            segs = group_words(rows)
+        else:
+            segs = [SimpleNamespace(start=s, end=e, text=t, words=[]) for s, e, t in rows]
+        return segs, SimpleNamespace(language=language, language_probability=None, duration=len(x) / 16000)
+
+
 class _QwenASR:
     """Qwen3-ASR 1.7B 包成 faster-whisper 介面：不做 VAD、不分句；60 秒以內整段一次聽，更長的平均切成每段不超過 30 秒；
     word_timestamps=True 時用 Qwen3-ForcedAligner 逐字補 .words。initial_prompt、beam_size、vad_* 都忽略。"""
@@ -316,15 +425,16 @@ class _QwenASR:
 # ---------- 對外 ----------
 
 def load_asr(model="large-v3", device="auto", compute_type=None, local_files_only=False, backend=None):
-    """依序試 faster-whisper → openai-whisper → Qwen3-ASR，回傳有 transcribe() 與 .backend 的物件。
+    """依序試 faster-whisper → openai-whisper → transformers Whisper → Qwen3-ASR，回傳有 transcribe() 與 .backend 的物件。
 
-    backend（或環境變數 ASR_BACKEND）= faster|openai|qwen 時只用那一層，載不起來就照實拋錯。
+    backend（或環境變數 ASR_BACKEND）= faster|openai|hf|qwen 時只用那一層，載不起來就照實拋錯。
+    hf 層在 auto 模式只用本機 Hugging Face 快取裡已有的權重（local_files_only），沒有就換 Qwen；強制 hf 時才會下載。
     device="auto"：有 CUDA 先用 GPU，不行退 CPU；compute_type 預設 GPU float16、CPU int8。
     faster 層只有「套件沒裝」才換下一層；模型找不到等錯誤照樣拋出（例如 local_files_only=True 而本機沒模型）。
     """
     want = backend or os.environ.get("ASR_BACKEND") or "auto"
     if want not in ("auto",) + BACKENDS:
-        raise ValueError(f"ASR_BACKEND 只能是 auto、faster、openai、qwen：{want}")
+        raise ValueError(f"ASR_BACKEND 只能是 auto、faster、openai、hf、qwen：{want}")
     if want in ("auto", "faster"):
         try:
             add_cuda_dll_dirs()
@@ -339,10 +449,18 @@ def load_asr(model="large-v3", device="auto", compute_type=None, local_files_onl
         except ImportError as e:
             if want == "openai":
                 raise
-            print(f"[asr] openai-whisper unavailable ({e}); falling back to Qwen3-ASR", file=sys.stderr, flush=True)
+            print(f"[asr] openai-whisper unavailable ({e}); falling back to transformers Whisper", file=sys.stderr, flush=True)
+    if want == "hf" or (want == "auto" and _has("torch") and _has("transformers")):
+        try:
+            return _HFWhisper(model, device, local_files_only=local_files_only or want == "auto")
+        except (ImportError, OSError) as e:
+            if want == "hf":
+                raise
+            print(f"[asr] transformers Whisper 不能用（{hf_model_id(model)}：{str(e)[:160]}）；"
+                  "權重不在本機的話先跑一次 ASR_BACKEND=hf 下載。改用 Qwen3-ASR", file=sys.stderr, flush=True)
     ok, why = qwen_ready()
     if not ok:
-        raise ImportError(f"faster-whisper、openai-whisper 都沒裝，Qwen3-ASR 也不能用：{why}")
+        raise ImportError(f"faster-whisper、openai-whisper、transformers Whisper 都不能用，Qwen3-ASR 也不能用：{why}")
     return _QwenASR(device)
 
 
