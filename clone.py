@@ -12,7 +12,7 @@ clone.py - 用 VoxCPM2 Ultimate Cloning 生成你的克隆語音。
   python clone.py "文字" --output output/my_voice.wav
   python clone.py "文字" --reference my_ref.wav --text-file my_ref_text.txt
   python clone.py "文字" --takes 4                 生 4 個候選（seed 1–4）＋試聽檔，用 audition.py 挑一支
-  python clone.py "文字" --verify                  生成後用本機 faster-whisper 執行 ASR 聽寫與讀音比對
+  python clone.py "文字" --verify                  生成後用本機聽寫（asr_core）執行 ASR 聽寫與讀音比對
   python clone.py "文字" --dry-run                 只看送進模型的文字（讀音替換表＋數字符號轉中文＋繁轉簡＋fix_zhe）與多音提醒，不載模型
 
   python clone.py "文字" --cfg 1.5                 調 cfg_value（預設 2.0）
@@ -195,7 +195,7 @@ def build_parser():
     parser.add_argument('--takes', type=int, default=1,
                         help='每筆生成幾個候選；多候選時另外存一個候選資料夾與試聽檔')
     parser.add_argument('--raw', action='store_true', help='跳過去靜音、濾波與 −15 LUFS 後處理')
-    parser.add_argument('--verify', action='store_true', help='生成後用本機 faster-whisper 執行聽寫檢核')
+    parser.add_argument('--verify', action='store_true', help='生成後用本機聽寫（asr_core）執行聽寫檢核')
     parser.add_argument('--dry-run', action='store_true', help='顯示送入模型的文字與多音提示')
     parser.add_argument('--cfg', type=float, default=None,
                         help='cfg_value（預設 voice_prep.CFG_VALUE＝2.0；越高越貼文字、越低越自然）')
