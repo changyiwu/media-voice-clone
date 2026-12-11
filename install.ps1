@@ -73,7 +73,7 @@ Write-Host ''
 # 不存在時交給 voice_env.py 照共用清單建在那裡（有 NVIDIA 顯示卡的 Windows 才會建：x64 用 requirements_voice_venv.txt，
 # Windows on ARM 用 requirements_voice_arm64.txt 建原生 ARM64 的一份），
 # 建不了（macOS、沒有 NVIDIA、沒有 uv、Smart App Control 擋下套件）才往下建本專案自己的環境
-$aiRoot = if ($env:AI_ROOT) { $env:AI_ROOT } elseif ($IsWindows) { 'C:\AI' } else { $null }
+$aiRoot = if ($env:AI_ROOT) { $env:AI_ROOT } elseif ($IsWindows) { 'C:\AI' } else { $null }   # platform-ok: 字面路徑在 $IsWindows 分支裡
 if ($aiRoot -and -not $OwnEnv) {
     $sharedVenv = Join-Path $aiRoot 'Voice' 'venv'
     $sharedPython = if ($IsWindows) { Join-Path $sharedVenv 'Scripts' 'python.exe' } else { Join-Path $sharedVenv 'bin' 'python' }
