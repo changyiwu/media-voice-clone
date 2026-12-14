@@ -34,6 +34,8 @@ import sys
 import numpy as np
 
 import moe_offline
+from zh_text import ZHU_ALL as _ZHU_ALL, ZHU_WORDS, ZHU_WORDS_TW as _ZHU_TRAD  # noqa: F401  media-toolkit 的副本，共用一份
+from zh_text import fix_zhe as _fix_zhe
 
 HF_MODEL_ID = 'openbmb/VoxCPM2'
 TARGET_LUFS = -15.0
@@ -45,16 +47,8 @@ CFG_VALUE = 2.0
 DIG = '零一二三四五六七八九'
 
 # OpenCC t2s 會把「活著、看著、睡著」的「著」原樣留下，簡體的「著」只念 zhù（著作）；
-# 簡體裡 zhe／zháo／zhuó 都寫「着」，只有下面這些念 zhù 的詞保留「著」（移植自 media-short-film/tools/voxcpm_batch.py）。
-ZHU_WORDS = (
-    '著作', '著名', '著称', '著述', '著录', '著者', '著书', '著有',
-    '名著', '原著', '巨著', '专著', '论著', '编著', '合著', '译著',
-    '遗著', '新著', '拙著', '大著', '土著', '显著', '卓著', '昭著',
-    '彰著', '撰著',
-)
-# 沒裝 opencc 時也保護繁體詞形，避免誤把「顯著」改成「顯着」
-_ZHU_TRAD = ('著稱', '著錄', '著書', '專著', '論著', '編著', '譯著', '遺著', '顯著')
-_ZHU_ALL = ZHU_WORDS + _ZHU_TRAD
+# 簡體裡 zhe／zháo／zhuó 都寫「着」，只有念 zhù 的詞保留「著」（詞表 ZHU_WORDS 在 zh_text.py；
+# 繁體詞形也保護，沒裝 opencc 時才不會把「顯著」改成「顯着」）。
 
 # 常見高風險多音／異讀字（源自 media-video-specs/tools/polyphone_check.py WATCH 與教學旁白常見字，排除已處理的「著」與變調字「一不」）
 POLY_WATCH = set(
@@ -217,8 +211,7 @@ def _s2t_quiet(text):
 
 def fix_zhe(s):
     """在 t2s 繁轉簡後，將念 zhe/zháo/zhuó 的「著」改為簡體「着」，保留 ZHU_WORDS（zhù）。"""
-    keep = {i for w in _ZHU_ALL for m in re.finditer(w, s) for i in range(m.start(), m.end())}
-    return ''.join('着' if c == '著' and i not in keep else c for i, c in enumerate(s))
+    return _fix_zhe(s, _ZHU_ALL)
 
 
 def int_zh(n):

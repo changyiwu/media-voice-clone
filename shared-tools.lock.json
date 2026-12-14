@@ -45,6 +45,11 @@
       "source": "env/voice_env.py",
       "commit": "47eab48b6e267e2aa83d5ddd6dd190aa38264f0d",
       "sha256": "dbd8971f9be8621ddcb4b46ff25cb68ccb7e479bb3d645d3f7a72e1142caa02a"
+    },
+    "zh_text.py": {
+      "source": "lexicon/zh_text.py",
+      "commit": "fca257f843309a79cd21ff8ba23562f75348cff5",
+      "sha256": "1c05afd087e949ff7645a3f07f2718b25082404365f02498ab42fad3f8b90d89"
     }
   }
 }

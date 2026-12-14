@@ -34,6 +34,7 @@ media-voice-clone/
 ├── voice_server.py           # 常駐生成服務（模型只載一次，clone.py 自動使用）
 ├── tts_lexicon.py            # 讀音替換表載入（clone.py／dialogue.py 共用）
 ├── tts-lexicon.md            # 讀音替換表（副本，正本在 media-toolkit，不要就地改）
+├── zh_text.py                # 「著」的 zhù 詞表與「著→着」（voice_prep.py 用；media-toolkit 的副本，不要就地改）
 ├── voice_prep.py             # 生成前後處理與檢核：讀音替換／數字轉中文／繁轉簡／fix_zhe、多音提醒、去靜音／濾波／−15 LUFS、嘶聲／嗡嗡聲偵測、選用 ASR 驗證、參考音整理、裝置偵測與模型載入（clone／dialogue／audition／record／voice_server 共用）
 ├── audition.py               # 候選串成試聽檔、聲學／可選 ASR 檢核、挑一支（搭配 clone.py --takes）
 ├── record.py                 # 命令列錄音（備案）
