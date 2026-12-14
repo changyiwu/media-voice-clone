@@ -33,11 +33,11 @@ if ($null -eq $IsWindows) {
 
 # 兩平台同一個位置。Windows 不用 %LOCALAPPDATA%：從 Claude 桌面版（MSIX 封裝）裡跑時，寫進
 # %LOCALAPPDATA% 的新資料夾會被虛擬化到 Packages/Claude_*/LocalCache，檔案總管和其他 Agent 都看不到
-# （2026-10-28 ARM 筆電 實測）；~/.local 不會。macOS 不用 ~/Library/Application Support：路徑有空白
+# （2026-10-28 ARM 筆電實測）；~/.local 不會。macOS 不用 ~/Library/Application Support：路徑有空白
 $venvDir = Join-Path $HOME '.local' 'share' 'media-voice-clone' '.venv'
 $venvPython = if ($IsWindows) { Join-Path $venvDir 'Scripts' 'python.exe' } else { Join-Path $venvDir 'bin' 'python' }
 # 下面的 uv venv 都加 --python-preference only-managed（不用 --managed-python：設了 UV_PYTHON_PREFERENCE 會衝突）：venv 寫死 base Python 的路徑，用使用者自己裝的 Python 的話，
-# 哪天移除或升級它環境就壞（2026-10-28 ARM 筆電 的舊 .venv 就是這樣壞的）
+# 哪天移除或升級它環境就壞（2026-10-28 ARM 筆電的舊 .venv 就是這樣壞的）
 
 # 只 import 不夠：Smart App Control 會擋延遲載入的原生模組，所以真的跑一下 torch、scipy、librosa
 $smokeTest = @'

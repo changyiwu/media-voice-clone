@@ -63,10 +63,10 @@ media-voice-clone/
 | 項目 | 值 |
 |------|-----|
 | 專案目錄 | 雲端硬碟的 `agents/media-voice-clone`（實際絕對路徑每台不同，一律以 cwd 為準） |
-| Python | **本機位置，不在專案裡**，依序找：① 每台電腦各專案共用的語音環境 `%AI_ROOT%\Voice\venv`（`AI_ROOT` 預設 `C:\AI`；x64 桌機 有，torch cu130＋voxcpm，實測 RTF 1.5）→ ② 本專案自己的 `~\.local\share\media-voice-clone\.venv`（macOS `~/.local/share/media-voice-clone/.venv/bin/python`）。`install.ps1` 找到能用的 ① 就不另建；① 不存在時，Windows x64＋NVIDIA 由 `voice_env.py` 照共用清單 `requirements_voice_venv.txt` 建 ①（兩個檔都是 media-toolkit 的副本），其他電腦或建不起來才建 ②（`-OwnEnv` 強制建 ②）；`start.bat`、`voice-clone` 技能同一個順序。下文指令裡的 `$py` 就是它，每個新 shell 先設：`$py = @("C:\AI\Voice\venv\Scripts\python.exe", "$HOME\.local\share\media-voice-clone\.venv\Scripts\python.exe" \| ? { Test-Path $_ })[0]`。① 屬於 media-short-film，**不要往裡面裝或升級套件**；它沒有 `sounddevice`，只影響 `record.py` |
+| Python | **本機位置，不在專案裡**，依序找：① 每台電腦各專案共用的語音環境 `%AI_ROOT%\Voice\venv`（`AI_ROOT` 預設 `C:\AI`；x64 桌機有，torch cu130＋voxcpm，實測 RTF 1.5）→ ② 本專案自己的 `~\.local\share\media-voice-clone\.venv`（macOS `~/.local/share/media-voice-clone/.venv/bin/python`）。`install.ps1` 找到能用的 ① 就不另建；① 不存在時，Windows x64＋NVIDIA 由 `voice_env.py` 照共用清單 `requirements_voice_venv.txt` 建 ①（兩個檔都是 media-toolkit 的副本），其他電腦或建不起來才建 ②（`-OwnEnv` 強制建 ②）；`start.bat`、`voice-clone` 技能同一個順序。下文指令裡的 `$py` 就是它，每個新 shell 先設：`$py = @("C:\AI\Voice\venv\Scripts\python.exe", "$HOME\.local\share\media-voice-clone\.venv\Scripts\python.exe" \| ? { Test-Path $_ })[0]`。① 屬於 media-short-film，**不要往裡面裝或升級套件**；它沒有 `sounddevice`，只影響 `record.py` |
 | 模型 | `openbmb/VoxCPM2`（Apache-2.0）。`voice_prep.model_source()` 依序找 `VOXCPM_MODEL` 環境變數 → `%AI_ROOT%\Voice\models\VoxCPM2`（media-short-film 裝的那份，`AI_ROOT` 預設 `C:\AI`）→ 都沒有才下載到 HuggingFace 快取。本機已有一份就不要再讓快取另存 4.7 GB |
 | 裝置 | 三種模式自動切換：NVIDIA CUDA／Apple Silicon MPS／CPU。`clone.py` 與 `dialogue.py` 直接問 torch（見〈裝置偵測〉） |
-| 效能 | 模型載入 ~9.7 秒（每次執行都要重載；開著 `voice_server.py` 就只載一次），尖峰 VRAM 6.46GB。RTF 隨稿長變化：719 字長稿 **1.0**、中等句 1.1~1.3、10 字以內短句 2.5~2.9（固定開銷攤不掉）。**長稿一次念完比拆成多次划算**。Windows on ARM（ARM 筆電）：原生 ARM64＋RTX Spark GPU **RTF 1.7**、載入約 25 秒；退回 x64 模擬＋CPU 時極慢（**RTF ~42**，5.9 秒語音要 4 分鐘） |
+| 效能 | 模型載入 ~9.7 秒（每次執行都要重載；開著 `voice_server.py` 就只載一次），尖峰 VRAM 6.46GB。RTF 隨稿長變化：719 字長稿 **1.0**、中等句 1.1~1.3、10 字以內短句 2.5~2.9（固定開銷攤不掉）。**長稿一次念完比拆成多次划算**。Windows on ARM 筆電：原生 ARM64＋RTX Spark GPU **RTF 1.7**、載入約 25 秒；退回 x64 模擬＋CPU 時極慢（**RTF ~42**，5.9 秒語音要 4 分鐘） |
 | 輸出 | `output/cloned_voice.wav`（`--output` 可改） |
 
 > 所有指令都以專案目錄為工作目錄執行。若尚未安裝（`$py` 不存在）：Windows 請使用者雙擊 `install.bat`，macOS 跑 `pwsh -File install.ps1`（`.bat` 是 Windows 專屬啟動器，mac 沒有）。
@@ -178,7 +178,7 @@ media-voice-clone/
 
 `voice_prep.detect_device()`（`clone.py`／`dialogue.py`／`voice_server.py` 共用）**直接問這台的 torch**：cuda → mps → cpu；`--device` 可強制指定。
 
-- **不再用 `.gpu_type`**：它跟著雲端硬碟同步，是最後一台跑安裝的電腦寫的，兩個方向都會錯（沒有 GPU 的筆電 寫 `cpu` 會讓有 GPU 的 x64 桌機 跑 CPU）。`install.ps1` 不再寫它，還會刪掉舊檔
+- **不再用 `.gpu_type`**：它跟著雲端硬碟同步，是最後一台跑安裝的電腦寫的，兩個方向都會錯（沒有 GPU 的筆電寫 `cpu` 會讓有 GPU 的桌機跑 CPU）。`install.ps1` 不再寫它，還會刪掉舊檔
 - 用不用得到 GPU 取決於**這台的環境裝的是哪種 torch**，那是 `install.ps1` 依硬體決定的：
   - NVIDIA GPU（x64 Windows）→ cu128 版 torch
   - Apple Silicon → PyPI 預設版（含 MPS）
@@ -189,13 +189,13 @@ media-voice-clone/
 
 ### Windows on ARM＋RTX Spark 的 GPU 環境
 
-2026-10-28 ARM 筆電 實測：**RTF 1.7**（暖機後；第一句 2.9；2026-11-09 換 20261107 nightly 前後同一句各三個候選：舊 1.9／1.5／1.5、新 1.9／1.6／1.5，沒有差別），比 x64 CPU 環境（RTF ~45）快約 27 倍，接近 RTX 5060 Ti。`install.ps1` 的做法：
+2026-10-28 ARM 筆電實測：**RTF 1.7**（暖機後；第一句 2.9；2026-11-09 換 20261107 nightly 前後同一句各三個候選：舊 1.9／1.5／1.5、新 1.9／1.6／1.5，沒有差別），比 x64 CPU 環境（RTF ~45）快約 27 倍，接近 RTX 5060 Ti。`install.ps1` 的做法：
 
 - **原生 ARM64、Python 3.13**（NVIDIA 只出 cp313）。套件全在 `requirements_voice_arm64.txt`，voxcpm 另外 `--no-deps` 裝
 - **torch／torchaudio 固定在 [NVIDIA/pytorch-windows-ci releases](https://github.com/NVIDIA/pytorch-windows-ci/releases) 的一批 `woa-nightly-*`**（現為 `2.16.0.dev20261107+cu134`），需求檔裡是直接 URL＋`#sha256=`，由 uv 驗證。nightly 每天一批、torch 與 torchaudio 同批建置；換版本時兩行一起換、sha256 取 release 頁的 digest，換完要重跑生成驗證。**不要用 `pypi.nvidia.com/nvtorch_oot_nightly`**：同樣的檔只給 62 KB/s，torchaudio 也跟 torch 不同批
 - 只裝生成路徑用得到的套件：pyarrow、tiktoken、cryptography、funasr、modelscope 只有訓練／ASR／降噪才用（而且沒有 win_arm64 wheel）；wetext 只有 `normalize=True` 才用
 - 幾個非最新的固定版本，理由都寫在需求檔：librosa **0.9.2**（最後一版不需要 soxr，soxr 沒有任何 win_arm64 wheel）＋`setuptools<81`（給它 `pkg_resources`）。numba **0.68.1**、scipy **1.18.1** 是關 SAC 後實測的版本；開著 SAC 的機器要改回放行的 numba **0.68.0rc1**、scipy **1.16.3**
-- **scikit-learn**：librosa 0.9.2 一 import 就要它，開著 SAC 時 cp313 win_arm64 每一版都被擋；ARM 筆電 關 SAC 後已是真的 1.9.1。`install.ps1` 先裝真的、試 import，被擋才換成 `shims/sklearn-unavailable`：import 得到，真的用到時丟清楚的 `ImportError`。生成路徑（`librosa.load`、`effects.trim`）不會用到。SAC 放行後重跑 `install.ps1` 會自動換回真的
+- **scikit-learn**：librosa 0.9.2 一 import 就要它，開著 SAC 時 cp313 win_arm64 每一版都被擋；ARM 筆電關 SAC 後已是真的 1.9.1。`install.ps1` 先裝真的、試 import，被擋才換成 `shims/sklearn-unavailable`：import 得到，真的用到時丟清楚的 `ImportError`。生成路徑（`librosa.load`、`effects.trim`）不會用到。SAC 放行後重跑 `install.ps1` 會自動換回真的
 - **關 SAC 也裝不到的**：soxr、pyarrow、tiktoken、funasr 沒有 cp313 win_arm64 wheel（2026-10-30 重查）；datasets 因為相依 pyarrow 也裝不到。它們都不在生成路徑上
 - **venv 裡有 `torch-lib-path.pth`**（`install.ps1` 寫入）：每次啟動把 `torch\lib` 放進 PATH。2026-11-07 起的 nightly 不再預先載入 `torch\lib` 的 DLL，cuDNN 用到才去找 `cudnn_graph64_9.dll` 等子程式庫、找不到就印 `Cannot load symbol cudnnGetVersion` 直接退出（不丟例外）。只用 `uv pip install` 換 torch 時這個檔不會消失；新建環境一定要經 `install.ps1`
 - 驗證除了一般的 smoke test，還要 `torch.cuda.is_available()`、GPU 上 bf16 矩陣乘法與 cuDNN 卷積都跑得動
@@ -238,14 +238,14 @@ media-voice-clone/
 ## 專案專屬規則
 
 - **`skills/` 不進版控**。`voice-clone` 的原始檔在 `skills/voice-clone/`，含本機絕對路徑與個人聲音名稱，而 repo 是公開的，所以已 gitignore。**跨電腦只靠 GDrive 同步**（跟 `handoff.md` 同一套做法）——換電腦前確認雲端同步跑完。`voices/`、`output/` 同樣不進版控
-- **不要在專案裡建 `.venv`**。專案在雲端硬碟同步範圍內，venv 寫死 base Python 的絕對路徑，換電腦或 uv 搬動 Python 就壞（2026-10-28 ARM 筆電 的 `.venv` 指向已不存在的 `AppData\Roaming\uv\python\...`）。環境一律在本機共用位置，`install.ps1` 會順手刪掉專案裡的舊 `.venv`
+- **不要在專案裡建 `.venv`**。專案在雲端硬碟同步範圍內，venv 寫死 base Python 的絕對路徑，換電腦或 uv 搬動 Python 就壞（2026-10-28 ARM 筆電的 `.venv` 指向已不存在的 `AppData\Roaming\uv\python\...`）。環境一律在本機共用位置，`install.ps1` 會順手刪掉專案裡的舊 `.venv`
 - **`requirements_voice_arm64.txt` 是 media-toolkit 的副本**（2026-12-10 起；正本 `env/requirements_voice_arm64.txt`，`voice_env.py` 也用它在 `%AI_ROOT%\Voice\venv` 建共用環境）：要換 torch 批次到正本改再同步。沒有共用環境時 `install.ps1` 先叫 `voice_env.py --build` 建共用的那份（這條還沒在筆電實建過），建不了才照下面的做法建本專案自己的
 - **改 `requirements_voice_arm64.txt` 的版本前，先用另一個 venv 驗證生成**：`install.ps1` 就地更新後若驗證失敗，會刪掉 GPU 環境再退回 x64，沒有備份
 - **不要開 `optimize=True`**。本機沒有 triton／`cl.exe`，`torch.compile` 會被 `try/except` 靜默降級（只印 `Warning: torch.compile disabled - triton is not installed`），速度零改善卻多花 3.3 秒載入
 - **模型載入偶爾變 60～90 秒是正常的**：HuggingFace 快取在重新驗證（Windows 無 symlink），不是壞掉，等它跑完即可。正常約 9.7 秒
 - **全域技能不能用相對路徑**：venv 直譯器的相對路徑在非專案目錄會 `CommandNotFoundException`，一律用絕對路徑（兩平台的檔名不同，先偵測再組）
 - **沙箱會擋下 `Remove-Item -Recurse -Force`**（回報 `path '*' is blocked`），改用 `[System.IO.Directory]::Delete($p,$true)`
-- **Smart App Control 在 x64 桌機、ARM 筆電 驗證過**：x64 桌機 生成路徑不受影響；ARM 筆電 開著時要靠 `sac-pins.txt`，現已關閉（見〈環境限制〉）
+- **Smart App Control 在 x64 桌機、ARM 筆電驗證過**：x64 桌機生成路徑不受影響；ARM 筆電開著時要靠 `sac-pins.txt`，現已關閉（見〈環境限制〉）
 - **從 Claude 桌面版跑的程式寫不到真正的 `%LOCALAPPDATA%`**：它是 MSIX 封裝，新資料夾會被虛擬化到 `Packages\Claude_*\LocalCache\Local\`，檔案總管、`start.bat`、其他 Agent 都看不到。要跨程式共用的東西放 `~\.local\share\` 之類的使用者資料夾
 - **所有檔案一律 UTF-8 無 BOM**（`.ps1` 也是）。舊的「`.ps1` 要存成 UTF-8 with BOM」規則前提是 PowerShell 5.1，已隨 pwsh 7 定案而廢止；`SKILL.md` 有 BOM 會讓 frontmatter 解析失敗、技能觸發不了。詳見 `agent-project-flow/platform.md`
 - repo 為**公開**，新增檔案前先確認不含個資
