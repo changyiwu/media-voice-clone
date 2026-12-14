@@ -253,6 +253,7 @@ RTF 約 1.7（退回 x64 模擬＋CPU 約 45），接近 x64 桌機的顯示卡�
 - 所有回應與文件使用繁體中文
 - 修改前先確認計畫，優先保留原有資料結構
 - **產出一律放 `output/`**：本專案產生的檔案或資料夾（成品、匯出、報表、生成圖、渲染等）預設放專案根目錄的 `output/`，不另開 `outputs/`、`exports/`、`generated/`、`out/` 之類的資料夾，方便找；`output/` 不進 git。部署工具指定的建置目錄（`dist/`、`build/`）不在此限
+- **程式新增第三方套件的匯入時，登記進根目錄的 `requirements.txt`**：要自己裝的寫成一般的一行；由別處提供的（共用語音環境、選用、軟體內建）寫在 `# [標籤]` 那幾行，寫法見檔頭。media-toolkit 的 `sync/doctor.py` 會對照程式的匯入，漏登記會報問題。
 - **共用工具只改正本（media-toolkit）**：根目錄 `shared-tools.lock.json` 列出的檔案（程式第一行是「副本：正本在 media-toolkit 的 …」）都是 media-toolkit 單向同步過來的副本，**不要在本專案就地改**。要改：到 `agents/media-toolkit/` 改正本並跑它的測試 → commit＋push → `python sync/sync.py --only media-voice-clone` → 回本專案跑測試、`git diff` 確認後再 commit。`python shared_check.py` 會抓出被就地改過或落後的副本；發現就地改動時，先把改動搬回正本再同步，不要直接覆蓋丟掉。
 
 ## Claude Code 專屬

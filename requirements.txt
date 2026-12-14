@@ -1,0 +1,14 @@
+# 本專案的程式匯入的第三方套件。
+# 沒有標籤的幾行要自己裝：python -m pip install -r requirements.txt
+# 方括號標籤的不用照這份裝，由標籤寫的地方提供（說明在各標籤上一行）。
+# 程式新增匯入時要登記在這裡；media-toolkit 的 sync/doctor.py 會對照程式的匯入，漏了會報。
+
+# （沒有要另外裝的：都由下面的環境提供）
+
+# 語音環境：各專案共用的 %AI_ROOT%\Voice\venv（預設 C:\AI），用 voice_env.py --check／--build 檢查或建立
+# [語音環境] ctranslate2 faster-whisper librosa numpy opencc-python-reimplemented pypinyin
+# [語音環境] resampy scipy sounddevice soundfile torch transformers
+# [語音環境] voxcpm openai-whisper
+
+# 選用：沒裝只是少一項功能，程式會提示
+# [選用] gradio
