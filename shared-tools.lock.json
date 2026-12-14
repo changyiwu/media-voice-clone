@@ -33,8 +33,8 @@
     },
     "tts-lexicon.md": {
       "source": "lexicon/tts-lexicon.md",
-      "commit": "73ce3b86cdc3cfe843cc316af437415fd4c5e959",
-      "sha256": "ea0553438e81803ff7866a5e3f99d66b25d62e3cad3003a1d675bc641b35ed23"
+      "commit": "e554efdbbba298df1623abaf05e7e2695bc37b70",
+      "sha256": "94411ff9d3973a975f55af8555db86e4a4a92c18fb0124e6a560d37ab45ecd79"
     },
     "tts_lexicon.py": {
       "source": "lexicon/tts_lexicon.py",
